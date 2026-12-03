@@ -19,6 +19,10 @@ l'agenda du téléphone.
 Application de l'Omni-système, développée par **Ferrus Dantioch** avec l'aide de
 l'intelligence artificielle. Portfolio : https://ferrusdantioch.github.io/omni-systeme/
 
+### Nouveautés de la version 1.4.0
+
+- **Prises par moment (Matin, Midi, Soir)** : cases facultatives **Matin**, **Midi** et **Soir** dans le formulaire de traitement (combinables avec la fréquence et le nombre de prises par jour) et boutons individuels par créneau dans le suivi quotidien (*Traitements* et *Rappels*), avec conservation complète des données existantes.
+
 ### Nouveautés de la version 1.3.0
 
 - **Partage & urgence** : partage rapide en texte de la fiche de garde, bouton « Fiche animal perdu » depuis *Identité* et coordonnées facultatives d'un vétérinaire d'urgence / clinique 24h.

@@ -129,6 +129,8 @@ const EcranGarde = {
         lignesMeds.push('- ' + nomMed + (estAVenir ? ' — À venir (à partir du ' + Dates.fr(t.debut) + ')' : ''));
         if (str(t.dose)) lignesMeds.push('  Dose : ' + str(t.dose));
         if (str(t.frequence)) lignesMeds.push('  Quand : ' + str(t.frequence));
+        const momentsTxt = typeof EcranSante !== 'undefined' && EcranSante.texteMoments ? EcranSante.texteMoments(t.moments) : '';
+        if (momentsTxt) lignesMeds.push('  Moments : ' + momentsTxt);
         if (typeof t.prisesParJour === 'number' && Number.isFinite(t.prisesParJour) && t.prisesParJour > 0) {
           lignesMeds.push('  Prises par jour : ' + String(t.prisesParJour));
         }
@@ -263,6 +265,7 @@ const EcranGarde = {
               estAVenir ? el('span', { class: 'etat bientot', text: ' — À venir (à partir du ' + Dates.fr(t.debut) + ')' }) : null),
             ligne('Dose', str(t.dose)),
             ligne('Quand', str(t.frequence)),
+            typeof EcranSante !== 'undefined' && EcranSante.texteMoments ? ligne('Moments', EcranSante.texteMoments(t.moments)) : null,
             typeof t.prisesParJour === 'number' && Number.isFinite(t.prisesParJour) && t.prisesParJour > 0 ? ligne('Prises par jour', String(t.prisesParJour)) : null,
             t.debut && Dates.estValide(t.debut) && !estAVenir ? ligne('Depuis le', Dates.fr(t.debut)) : null,
             t.fin && Dates.estValide(t.fin) ? ligne('Jusqu’au', Dates.fr(t.fin)) : null);

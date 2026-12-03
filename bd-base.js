@@ -22,13 +22,29 @@
    ============================================================ */
 'use strict';
 
+/* Moments de prise quotidiens (facultatifs, rétrocompatibles) */
+const MOMENTS_PRISE = ['matin', 'midi', 'soir'];
+const LIBELLES_MOMENTS = Object.assign(Object.create(null), { matin: 'Matin', midi: 'Midi', soir: 'Soir' });
+
+function normaliserMoments(moments) {
+  if (!Array.isArray(moments)) return [];
+  const vus = new Set();
+  for (const m of moments) {
+    if (typeof m === 'string' && MOMENTS_PRISE.includes(m)) vus.add(m);
+  }
+  return MOMENTS_PRISE.filter((m) => vus.has(m));
+}
+
 /* ---------- La description de chaque fiche ----------
    Pour chaque magasin : la liste des champs et leur type.
    Sert à « nettoyer » une fiche (garder seulement les champs connus, du
    bon type), en particulier quand on importe une sauvegarde.
    Types : t = texte, d = date AAAA-MM-JJ, h = heure HH:MM, n = nombre,
            b = oui/non, photo = image, photos = liste d'images (documents),
-           prises = prises de médicament par jour, ou une liste de valeurs permises. */
+           moments = liste parmi matin/midi/soir,
+           prises = prises de médicament par jour,
+           prisesMoments = heures par moment (matin/midi/soir) et par jour,
+           ou une liste de valeurs permises. */
 const SCHEMAS = {
   animaux: {
     id: 't', nom: 't', espece: 't', race: 't', sexe: ['', 'male', 'femelle', 'inconnu'],
@@ -45,7 +61,7 @@ const SCHEMAS = {
   pesees:           { id: 't', animalId: 't', date: 'd', grammes: 'n', note: 't', exemple: 'b' },
   vaccins:          { id: 't', animalId: 't', nom: 't', date: 'd', rappel: 'd', veterinaire: 't', lot: 't', note: 't', exemple: 'b' },
   antiparasitaires: { id: 't', animalId: 't', type: ['vermifuge', 'anti-puces', 'anti-tiques', 'autre'], produit: 't', date: 'd', prochaine: 'd', dose: 't', note: 't', exemple: 'b' },
-  traitements:      { id: 't', animalId: 't', nom: 't', dose: 't', frequence: 't', debut: 'd', fin: 'd', statut: ['en-cours', 'termine'], prisesParJour: 'n', prises: 'prises', note: 't', exemple: 'b' },
+  traitements:      { id: 't', animalId: 't', nom: 't', dose: 't', frequence: 't', moments: 'moments', debut: 'd', fin: 'd', statut: ['en-cours', 'termine'], prisesParJour: 'n', prises: 'prises', prisesMoments: 'prisesMoments', note: 't', exemple: 'b' },
   rdv:              { id: 't', animalId: 't', date: 'd', heure: 'h', motif: 't', veterinaire: 't', compteRendu: 't', cout: 'n', exemple: 'b' },
   notes:            { id: 't', animalId: 't', date: 'd', categorie: ['symptome', 'observation', 'examen', 'allergie', 'antecedent', 'autre'], texte: 't', pieces: 'photos', exemple: 'b' },
   taches:           { id: 't', animalId: 't', titre: 't', echeance: 'd', recN: 'n', recUnite: ['', 'jours', 'semaines', 'mois', 'ans'], recJour: 'n', fait: 'b', faitLe: 'd', suivanteId: 't', note: 't', exemple: 'b' },
@@ -142,6 +158,13 @@ function nettoyerFiche(magasin, fiche) {
       // Liste de documents (photos d'ordonnance, de résultats…)
       if (!Array.isArray(v) || v.length > MAX_PIECES || !v.every(imageValide)) throw new Error('document joint illisible');
       if (v.length) propre[champ] = v.slice();
+    } else if (type === 'moments') {
+      if (!Array.isArray(v)) throw new Error('moments de prise illisibles');
+      for (const m of v) {
+        if (typeof m !== 'string' || !MOMENTS_PRISE.includes(m)) throw new Error('moments de prise illisibles');
+      }
+      const norm = normaliserMoments(v);
+      if (norm.length) propre[champ] = norm;
     } else if (type === 'prises') {
       // { 'AAAA-MM-JJ': ['08:10', '20:05'], … } : les heures des prises de chaque jour
       if (typeof v !== 'object' || Array.isArray(v)) throw new Error('prises illisibles');
@@ -158,6 +181,30 @@ function nettoyerFiche(magasin, fiche) {
         if (heures.length) prises[jour] = heures.slice();
       }
       if (Object.keys(prises).length) propre[champ] = prises;
+    } else if (type === 'prisesMoments') {
+      // { 'AAAA-MM-JJ': { matin: '08:10', soir: '20:05' }, … }
+      if (typeof v !== 'object' || Array.isArray(v)) throw new Error('prises par moment illisibles');
+      const protoPM = Object.getPrototypeOf(v);
+      if (protoPM !== Object.prototype && protoPM !== null) throw new Error('prises par moment illisibles');
+      const jours = Object.keys(v);
+      if (jours.length > MAX_PRISES_JOURS) throw new Error('prises par moment illisibles');
+      const prisesMoments = {};
+      for (const jour of jours) {
+        if (!Dates.estValide(jour)) throw new Error('prises par moment illisibles');
+        const map = v[jour];
+        if (!map || typeof map !== 'object' || Array.isArray(map)) throw new Error('prises par moment illisibles');
+        const protoMap = Object.getPrototypeOf(map);
+        if (protoMap !== Object.prototype && protoMap !== null) throw new Error('prises par moment illisibles');
+        const propreJour = {};
+        for (const [m, h] of Object.entries(map)) {
+          if (!MOMENTS_PRISE.includes(m) || !Dates.heureValide(h)) {
+            throw new Error('prises par moment illisibles');
+          }
+          propreJour[m] = h;
+        }
+        if (Object.keys(propreJour).length) prisesMoments[jour] = propreJour;
+      }
+      if (Object.keys(prisesMoments).length) propre[champ] = prisesMoments;
     }
   }
   for (const champ of OBLIGATOIRES[magasin]) {

@@ -393,11 +393,12 @@ const EcranSante = {
       lignes: [
         EcranAnimal.ligne('Statut', t.statut === 'termine' ? 'Terminé' : 'En cours'),
         EcranAnimal.ligne('Dose', t.dose), EcranAnimal.ligne('Fréquence', t.frequence),
+        t.moments && t.moments.length ? EcranAnimal.ligne('Moments', this.texteMoments(t.moments)) : null,
         EcranAnimal.ligne('Début', t.debut && Dates.estValide(t.debut) ? Dates.fr(t.debut) : ''),
         EcranAnimal.ligne('Fin', t.fin && Dates.estValide(t.fin) ? Dates.fr(t.fin) : '', t.fin && Dates.estValide(t.fin) && t.statut !== 'termine' ? this.echeance(t.fin) : null),
         t.prisesParJour ? EcranAnimal.ligne('Prises par jour', String(t.prisesParJour)) : null,
         EcranAnimal.ligne('Note', t.note),
-        t.statut !== 'termine' && t.prisesParJour ? this.blocPrises(t, a.archive ? null : () => EcranAnimal.rafraichir()) : null],
+        t.statut !== 'termine' && this.prisesPrevuesParJour(t) ? this.blocPrises(t, a.archive ? null : () => EcranAnimal.rafraichir()) : null],
       autres: t.statut !== 'termine' && !a.archive ? bouton('Marquer terminé', () => this.terminer(t), { classe: 'secondaire', icone: 'coche' }) : null,
       modifier: a.archive ? null : () => this.formulaireTraitement(a, t),
       supprimer: a.archive ? null : () => EcranAnimal.supprimerFiche('traitements', t, t.nom || 'Traitement')
@@ -411,11 +412,53 @@ const EcranSante = {
     }
   },
 
-  /* ---------- Les prises du jour (traitements avec « prises par jour ») ---------- */
+  /* ---------- Les prises du jour (traitements avec « prises par jour » ou moments) ---------- */
+
+  texteMoments(moments) {
+    return normaliserMoments(moments).map((m) => LIBELLES_MOMENTS[m]).join(', ');
+  },
+
+  prisesPrevuesParJour(t) {
+    if (!t || typeof t !== 'object') return 0;
+    if (typeof t.prisesParJour === 'number' && Number.isFinite(t.prisesParJour) && t.prisesParJour > 0) {
+      return t.prisesParJour;
+    }
+    return normaliserMoments(t.moments).length;
+  },
 
   prisesDuJour(t, jour) {
     const liste = t && t.prises && Array.isArray(t.prises[jour]) ? t.prises[jour] : [];
     return liste.slice().sort();
+  },
+
+  prisesMomentsDuJour(t, jour) {
+    const res = Object.create(null);
+    const map = t && t.prisesMoments && typeof t.prisesMoments === 'object' && !Array.isArray(t.prisesMoments) &&
+      Object.prototype.hasOwnProperty.call(t.prisesMoments, jour)
+      ? t.prisesMoments[jour] : null;
+    if (!map || typeof map !== 'object' || Array.isArray(map)) return res;
+    for (const m of MOMENTS_PRISE) {
+      if (Object.prototype.hasOwnProperty.call(map, m) && Dates.heureValide(map[m])) {
+        res[m] = map[m];
+      }
+    }
+    return res;
+  },
+
+  formaterPrisesJour(t, jour) {
+    const heures = this.prisesDuJour(t, jour);
+    const mj = this.prisesMomentsDuJour(t, jour);
+    const restantes = heures.slice();
+    const morceaux = [];
+    for (const m of MOMENTS_PRISE) {
+      if (mj[m]) {
+        const idx = restantes.indexOf(mj[m]);
+        if (idx >= 0) restantes.splice(idx, 1);
+        morceaux.push(LIBELLES_MOMENTS[m] + ' ' + this.heureLisible(mj[m]));
+      }
+    }
+    for (const h of restantes) morceaux.push(this.heureLisible(h));
+    return morceaux.join(', ');
   },
 
   /* « 08:05 » → « 8 h 05 » */
@@ -427,33 +470,79 @@ const EcranSante = {
     return nh + ' h ' + (mm || '00');
   },
 
-  /* Le petit encadré « Aujourd'hui : 1 prise sur 2 (8 h 05) » + boutons.
+  /* Le petit encadré « Aujourd'hui : 1 prise sur 2 (Matin 8 h 05) » + boutons.
      « apres » : ce qu'il faut redessiner ensuite (null = lecture seule). */
   blocPrises(t, apres) {
+    const prevues = this.prisesPrevuesParJour(t);
+    if (!prevues) return null;
     const jour = Dates.aujourdhui();
+    const hierJour = Dates.ajouterJours(jour, -1);
     const auj = this.prisesDuJour(t, jour);
-    const hier = this.prisesDuJour(t, Dates.ajouterJours(jour, -1));
-    const prevues = t.prisesParJour;
+    const hier = this.prisesDuJour(t, hierJour);
+    const moments = normaliserMoments(t.moments);
+    const mj = this.prisesMomentsDuJour(t, jour);
     const complet = auj.length >= prevues;
+    const detailAuj = this.formaterPrisesJour(t, jour);
+    const detailHier = this.formaterPrisesJour(t, hierJour);
     const texte = auj.length
-      ? auj.length + ' prise' + (auj.length > 1 ? 's' : '') + ' sur ' + prevues + ' (' + auj.map((h) => this.heureLisible(h)).join(', ') + ')'
+      ? auj.length + ' prise' + (auj.length > 1 ? 's' : '') + ' sur ' + prevues + ' (' + detailAuj + ')'
       : 'aucune prise notée sur ' + prevues + ' prévue' + (prevues > 1 ? 's' : '');
     const bloc = el('div', { class: 'encart prises' + (complet ? ' complet' : '') },
       el('p', { class: 'ligne' }, el('span', { class: 'ligne-libelle', text: 'Aujourd’hui : ' }), el('strong', { text: texte })),
       complet ? el('p', { class: 'ligne', text: '✓ Toutes les prises du jour sont notées.' }) : null,
-      hier.length ? el('p', { class: 'ligne discret', text: 'Hier : ' + hier.length + ' prise' + (hier.length > 1 ? 's' : '') + ' (' + hier.map((h) => this.heureLisible(h)).join(', ') + ')' }) : null);
+      hier.length ? el('p', { class: 'ligne discret', text: 'Hier : ' + hier.length + ' prise' + (hier.length > 1 ? 's' : '') + ' (' + detailHier + ')' }) : null);
     if (apres) {
-      bloc.append(el('div', { class: 'rangee-boutons' },
-        bouton('Noter une prise maintenant', () => this.noterPrise(t, apres), { classe: complet ? 'secondaire' : 'principal', icone: 'coche' }),
-        auj.length ? bouton('Annuler la dernière prise', () => this.annulerPrise(t, apres), { classe: 'secondaire', icone: 'restaurer' }) : null));
+      if (moments.length) {
+        const rangeeMoments = el('div', { class: 'prises-moments', role: 'group', 'aria-label': 'Moments de prise du jour' });
+        for (const m of moments) {
+          const heureMoment = mj[m];
+          const pris = Boolean(heureMoment);
+          const libelle = LIBELLES_MOMENTS[m];
+          rangeeMoments.append(el('button', {
+            type: 'button',
+            class: 'bouton bouton-moment' + (pris ? ' pris' : ''),
+            'data-moment': m,
+            'aria-pressed': pris ? 'true' : 'false',
+            text: pris ? '✓ ' + libelle + ' (' + this.heureLisible(heureMoment) + ')' : libelle,
+            onclick: pris ? () => this.annulerPrise(t, apres, m) : () => this.noterPrise(t, apres, m)
+          }));
+        }
+        bloc.append(rangeeMoments);
+        const nbMomentsPris = Object.keys(mj).length;
+        const aPrisesSansCreneau = auj.length > nbMomentsPris;
+        const peutNoterLibre = prevues > moments.length;
+        if (peutNoterLibre || aPrisesSansCreneau) {
+          bloc.append(el('div', { class: 'rangee-boutons' },
+            peutNoterLibre ? bouton('Noter une prise maintenant', () => this.noterPrise(t, apres), { classe: complet ? 'secondaire' : 'principal', icone: 'coche' }) : null,
+            aPrisesSansCreneau ? bouton('Annuler la dernière prise', () => this.annulerPrise(t, apres), { classe: 'secondaire', icone: 'restaurer' }) : null));
+        }
+      } else {
+        bloc.append(el('div', { class: 'rangee-boutons' },
+          bouton('Noter une prise maintenant', () => this.noterPrise(t, apres), { classe: complet ? 'secondaire' : 'principal', icone: 'coche' }),
+          auj.length ? bouton('Annuler la dernière prise', () => this.annulerPrise(t, apres), { classe: 'secondaire', icone: 'restaurer' }) : null));
+      }
     }
     return bloc;
   },
 
-  /* Note une prise à l'heure actuelle. Si toutes les prises du jour sont
-     déjà notées, on demande confirmation : évite de donner deux fois. */
-  async noterPrise(t, apres) {
+  _purgerHistoriquePrises(brut, jour, copierValeur) {
+    const res = {};
+    if (!brut || typeof brut !== 'object' || Array.isArray(brut)) return res;
+    for (const j of Object.keys(brut)) {
+      if (!Dates.estValide(j) || j > jour) continue;
+      const ec = Dates.ecartJours(j, jour);
+      if (!Number.isFinite(ec) || ec > 120) continue;
+      const val = copierValeur(brut[j]);
+      if (val) res[j] = val;
+    }
+    return res;
+  },
+
+  /* Note une prise à l'heure actuelle (éventuellement associée à un moment matin/midi/soir).
+     Si toutes les prises du jour sont déjà notées, on demande confirmation : évite de donner deux fois. */
+  async noterPrise(t, apres, moment) {
     if (!t || !t.id) return;
+    const momentValide = typeof moment === 'string' && MOMENTS_PRISE.includes(moment) ? moment : null;
     return this._avecVerrouTraitement(t.id, async () => {
       try {
         let frais = await BD.lire('traitements', t.id);      // la version la plus récente
@@ -468,16 +557,21 @@ const EcranSante = {
           return;
         }
         const jour = Dates.aujourdhui();
+        if (momentValide && this.prisesMomentsDuJour(frais, jour)[momentValide]) {
+          if (apres) await apres();
+          return;
+        }
         const deja = this.prisesDuJour(frais, jour);
         if (deja.length >= 48) {
           UI.annoncer('Maximum de 48 prises par jour atteint pour ce traitement.', 'erreur');
           return;
         }
-        if (frais.prisesParJour && deja.length >= frais.prisesParJour) {
+        const prevues = this.prisesPrevuesParJour(frais);
+        if (prevues && deja.length >= prevues) {
           const ok = await UI.confirmer({
             titre: 'Toutes les prises du jour sont déjà notées',
             message: [
-              (frais.nom || 'Traitement') + ' : ' + deja.length + ' prise(s) déjà notée(s) aujourd’hui (' + deja.map((h) => this.heureLisible(h)).join(', ') + '), pour ' + frais.prisesParJour + ' prévue(s).',
+              (frais.nom || 'Traitement') + ' : ' + deja.length + ' prise(s) déjà notée(s) aujourd’hui (' + this.formaterPrisesJour(frais, jour) + '), pour ' + prevues + ' prévue(s).',
               'Vérifie bien avant de redonner une dose. En cas de doute, demande au vétérinaire.'
             ],
             oui: 'Noter une prise de plus', non: 'Ne rien noter'
@@ -494,6 +588,10 @@ const EcranSante = {
             if (apres) await apres();
             return;
           }
+          if (momentValide && this.prisesMomentsDuJour(frais, jour)[momentValide]) {
+            if (apres) await apres();
+            return;
+          }
           if (this.prisesDuJour(frais, jour).length >= 48) {
             UI.annoncer('Maximum de 48 prises par jour atteint pour ce traitement.', 'erreur');
             return;
@@ -501,16 +599,7 @@ const EcranSante = {
         }
         const d = new Date();
         const heure = Dates.deuxChiffres(d.getHours()) + ':' + Dates.deuxChiffres(d.getMinutes());
-        const prises = {};
-        if (frais.prises && typeof frais.prises === 'object' && !Array.isArray(frais.prises)) {
-          for (const j of Object.keys(frais.prises)) {
-            if (!Dates.estValide(j) || j > jour) continue;
-            const ec = Dates.ecartJours(j, jour);
-            if (!Number.isFinite(ec) || ec > 120) continue;
-            const arr = frais.prises[j];
-            if (Array.isArray(arr) && arr.length) prises[j] = arr.slice();
-          }
-        }
+        const prises = this._purgerHistoriquePrises(frais.prises, jour, (arr) => (Array.isArray(arr) && arr.length ? arr.slice() : null));
         prises[jour] = [...(prises[jour] || []), heure].sort();
         const maxJours = typeof MAX_PRISES_JOURS === 'number' ? MAX_PRISES_JOURS : 400;
         const cles = Object.keys(prises).sort();
@@ -518,8 +607,29 @@ const EcranSante = {
           const plusVieille = cles.shift();
           if (plusVieille !== jour) delete prises[plusVieille];
         }
-        await BD.enregistrer('traitements', { ...frais, prises });
-        UI.annoncer('Prise notée à ' + this.heureLisible(heure) + ' (' + prises[jour].length + ' sur ' + (frais.prisesParJour || '?') + ' aujourd’hui).');
+        const prisesMoments = this._purgerHistoriquePrises(frais.prisesMoments, jour, (map) => {
+          if (!map || typeof map !== 'object' || Array.isArray(map)) return null;
+          const propre = {};
+          for (const m of MOMENTS_PRISE) {
+            if (Object.prototype.hasOwnProperty.call(map, m) && Dates.heureValide(map[m])) propre[m] = map[m];
+          }
+          return Object.keys(propre).length ? propre : null;
+        });
+        if (momentValide) {
+          prisesMoments[jour] = { ...(prisesMoments[jour] || {}), [momentValide]: heure };
+          const clesM = Object.keys(prisesMoments).sort();
+          while (clesM.length > maxJours) {
+            const plusVieilleM = clesM.shift();
+            if (plusVieilleM !== jour) delete prisesMoments[plusVieilleM];
+          }
+        }
+        const maj = { ...frais, prises };
+        if (Object.keys(prisesMoments).length) maj.prisesMoments = prisesMoments;
+        else delete maj.prisesMoments;
+        await BD.enregistrer('traitements', maj);
+        const prevuesApres = this.prisesPrevuesParJour(maj);
+        const libMoment = momentValide ? ' (' + LIBELLES_MOMENTS[momentValide] + ')' : '';
+        UI.annoncer('Prise' + libMoment + ' notée à ' + this.heureLisible(heure) + ' (' + prises[jour].length + ' sur ' + (prevuesApres || '?') + ' aujourd’hui).');
         if (apres) await apres();
       } catch (e) {
         UI.annoncer(UI.messageErreur(e), 'erreur');
@@ -527,8 +637,9 @@ const EcranSante = {
     });
   },
 
-  async annulerPrise(t, apres) {
+  async annulerPrise(t, apres, moment) {
     if (!t || !t.id) return;
+    const momentValide = typeof moment === 'string' && MOMENTS_PRISE.includes(moment) ? moment : null;
     return this._avecVerrouTraitement(t.id, async () => {
       try {
         let frais = await BD.lire('traitements', t.id);
@@ -539,11 +650,26 @@ const EcranSante = {
         }
         const jour = Dates.aujourdhui();
         const auj = this.prisesDuJour(frais, jour);
-        if (!auj.length) return;
-        const derniere = auj[auj.length - 1];
+        const mj = this.prisesMomentsDuJour(frais, jour);
+        let cibleHeure = '';
+        if (momentValide) {
+          if (!mj[momentValide]) return;
+          cibleHeure = mj[momentValide];
+        } else {
+          if (!auj.length) return;
+          const sansCreneau = auj.slice();
+          for (const m of MOMENTS_PRISE) {
+            if (mj[m]) {
+              const idx = sansCreneau.indexOf(mj[m]);
+              if (idx >= 0) sansCreneau.splice(idx, 1);
+            }
+          }
+          cibleHeure = sansCreneau.length ? sansCreneau[sansCreneau.length - 1] : auj[auj.length - 1];
+        }
+        const libMoment = momentValide ? ' (' + LIBELLES_MOMENTS[momentValide] + ')' : '';
         const ok = await UI.confirmer({
           titre: 'Annuler cette prise ?',
-          message: 'La prise notée à ' + this.heureLisible(derniere) + ' aujourd’hui sera retirée.',
+          message: 'La prise' + libMoment + ' notée à ' + this.heureLisible(cibleHeure) + ' aujourd’hui sera retirée.',
           oui: 'Retirer la prise', danger: true
         });
         if (!ok) return;
@@ -554,14 +680,56 @@ const EcranSante = {
           return;
         }
         const auj2 = this.prisesDuJour(frais, jour);
-        if (!auj2.length) return;
+        const mj2 = this.prisesMomentsDuJour(frais, jour);
         const prises = { ...(frais.prises || {}) };
-        const restantes = auj2.slice(0, -1);
-        if (restantes.length) prises[jour] = restantes;
-        else delete prises[jour];
+        const prisesMoments = { ...(frais.prisesMoments || {}) };
+
+        if (momentValide) {
+          if (!mj2[momentValide]) return;
+          const heureRetiree = mj2[momentValide];
+          const jourMoments = { ...mj2 };
+          delete jourMoments[momentValide];
+          if (Object.keys(jourMoments).length) prisesMoments[jour] = jourMoments;
+          else delete prisesMoments[jour];
+
+          const restantes = auj2.slice();
+          const idx = restantes.indexOf(heureRetiree);
+          if (idx >= 0) restantes.splice(idx, 1);
+          else if (restantes.length) restantes.pop();
+          if (restantes.length) prises[jour] = restantes;
+          else delete prises[jour];
+        } else {
+          if (!auj2.length) return;
+          const sansCreneau2 = auj2.slice();
+          for (const m of MOMENTS_PRISE) {
+            if (mj2[m]) {
+              const idx = sansCreneau2.indexOf(mj2[m]);
+              if (idx >= 0) sansCreneau2.splice(idx, 1);
+            }
+          }
+          const restantes = auj2.slice();
+          if (sansCreneau2.length) {
+            const heureCible2 = sansCreneau2[sansCreneau2.length - 1];
+            const idx = restantes.lastIndexOf(heureCible2);
+            if (idx >= 0) restantes.splice(idx, 1);
+          } else {
+            const heureCible2 = restantes.pop();
+            const jourMoments = { ...mj2 };
+            for (const m of MOMENTS_PRISE.slice().reverse()) {
+              if (jourMoments[m] === heureCible2) { delete jourMoments[m]; break; }
+            }
+            if (Object.keys(jourMoments).length) prisesMoments[jour] = jourMoments;
+            else delete prisesMoments[jour];
+          }
+          if (restantes.length) prises[jour] = restantes;
+          else delete prises[jour];
+        }
+
         const maj = { ...frais };
         if (Object.keys(prises).length) maj.prises = prises;
         else delete maj.prises;
+        if (Object.keys(prisesMoments).length) maj.prisesMoments = prisesMoments;
+        else delete maj.prisesMoments;
         await BD.enregistrer('traitements', maj);
         UI.annoncer('Prise retirée.');
         if (apres) await apres();
@@ -600,13 +768,18 @@ const EcranSante = {
   },
 
   formulaireTraitement(a, t) {
+    const momentsInit = t ? normaliserMoments(t.moments) : [];
+    let dernierAuto = t && momentsInit.length && t.prisesParJour === momentsInit.length ? momentsInit.length : 0;
     Formulaire.ouvrir({
       titre: (t ? 'Modifier un traitement' : 'Nouveau traitement') + ' — ' + a.nom,
-      valeurs: t || { debut: Dates.aujourdhui(), statut: 'en-cours' },
+      valeurs: t ? { ...t, moments: momentsInit } : { debut: Dates.aujourdhui(), statut: 'en-cours', moments: [] },
       champs: [
         { nom: 'nom', label: 'Nom du médicament ou du traitement', type: 'texte', requis: true, long: 150 },
         { nom: 'dose', label: 'Dose', type: 'texte', long: 100, placeholder: 'exemple : 1/2 comprimé' },
-        { nom: 'frequence', label: 'Fréquence', type: 'texte', long: 150, placeholder: 'exemple : matin et soir' },
+        { nom: 'frequence', label: 'Fréquence', type: 'texte', long: 150, placeholder: 'exemple : tous les jours, ou lundi et jeudi' },
+        { nom: 'moments', label: 'Moments de prise (facultatif)', type: 'cases',
+          options: MOMENTS_PRISE.map((m) => ({ valeur: m, texte: LIBELLES_MOMENTS[m] })),
+          aide: 'Coche Matin, Midi et/ou Soir pour suivre séparément chaque créneau du jour (combinable avec la fréquence).' },
         { nom: 'prisesParJour', label: 'Nombre de prises par jour (facultatif)', type: 'nombre', entier: true, positif: true, max: 24,
           aide: 'Permet de cocher chaque prise, pour ne jamais se demander « est-ce que je lui ai déjà donné ? ».' },
         { nom: 'debut', label: 'Date de début', type: 'date' },
@@ -614,9 +787,42 @@ const EcranSante = {
         { nom: 'statut', label: 'Statut', type: 'radios', requis: true, options: [{ valeur: 'en-cours', texte: 'En cours' }, { valeur: 'termine', texte: 'Terminé' }] },
         { nom: 'note', label: 'Note', type: 'zone' }
       ],
-      valider: (v) => (v.fin && v.debut && v.fin < v.debut ? { fin: 'La fin ne peut pas être avant le début.' } : {}),
+      surChangement: (form, ev) => {
+        if (!ev || !ev.target) return;
+        if (ev.target.name === 'prisesParJour') {
+          dernierAuto = 0;
+          return;
+        }
+        if (ev.target.name === 'moments') {
+          const nb = $$('input[name="moments"]:checked', form).length;
+          const champPrises = $('#champ-prisesParJour', form);
+          if (!champPrises) return;
+          const val = champPrises.value.trim();
+          if (val === '' || (dernierAuto > 0 && val === String(dernierAuto))) {
+            champPrises.value = nb > 0 ? String(nb) : '';
+            dernierAuto = nb;
+          }
+        }
+      },
+      valider: (v) => {
+        const e = {};
+        if (v.fin && v.debut && v.fin < v.debut) e.fin = 'La fin ne peut pas être avant le début.';
+        const mNorm = normaliserMoments(v.moments);
+        if (mNorm.length && typeof v.prisesParJour === 'number' && v.prisesParJour < mNorm.length) {
+          e.prisesParJour = 'Indique au moins ' + mNorm.length + ' prise(s) par jour pour les moments cochés (ou laisse vide).';
+        }
+        return e;
+      },
       enregistrer: async (v) => {
-        await BD.enregistrer('traitements', { ...(t || {}), ...v, animalId: a.id });
+        const mNorm = normaliserMoments(v.moments);
+        const fiche = { ...(t || {}), ...v, animalId: a.id };
+        if (mNorm.length) {
+          fiche.moments = mNorm;
+          if (fiche.prisesParJour === null || fiche.prisesParJour === undefined) fiche.prisesParJour = mNorm.length;
+        } else {
+          delete fiche.moments;
+        }
+        await BD.enregistrer('traitements', fiche);
         return 'Traitement enregistré.';
       }
     });

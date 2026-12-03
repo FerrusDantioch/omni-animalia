@@ -118,13 +118,16 @@ const Rappels = {
     const actifs = new Set(animaux.filter((a) => a && !a.archive && typeof a.id === 'string' && a.id).map((a) => a.id));
     for (const t of Array.isArray(d.traitements) ? d.traitements : []) {
       if (!t || t.statut === 'termine' || !actifs.has(t.animalId)) continue;
-      if (typeof t.prisesParJour !== 'number' || !Number.isFinite(t.prisesParJour) || t.prisesParJour <= 0) continue;
+      const nbPrevues = (typeof t.prisesParJour === 'number' && Number.isFinite(t.prisesParJour) && t.prisesParJour > 0)
+        ? t.prisesParJour
+        : (typeof normaliserMoments === 'function' ? normaliserMoments(t.moments).length : 0);
+      if (nbPrevues <= 0) continue;
       if (t.debut && (!Dates.estValide(t.debut) || t.debut > aujourdhui)) continue;
       if (t.fin && (!Dates.estValide(t.fin) || t.fin < aujourdhui)) continue;
       const prises = t.prises && typeof t.prises === 'object' && !Array.isArray(t.prises) &&
         Object.prototype.hasOwnProperty.call(t.prises, aujourdhui) && Array.isArray(t.prises[aujourdhui])
         ? t.prises[aujourdhui] : [];
-      const restant = Math.max(0, t.prisesParJour - prises.length);
+      const restant = Math.max(0, nbPrevues - prises.length);
       if (restant <= 0) continue;
       const entree = res[t.animalId] || (res[t.animalId] = { total: 0, parTraitement: Object.create(null) });
       entree.total += restant;

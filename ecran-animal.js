@@ -435,14 +435,15 @@ const EcranAnimal = {
     for (const t of (Array.isArray(d.traitements) ? d.traitements : [])) {
       if (!t || typeof t !== 'object') continue;
       const debutFr = Dates.estValide(t.debut) ? Dates.fr(t.debut) : '';
-      if (match(t.nom, t.dose, t.frequence, t.note, debutFr)) {
+      const momentsTxt = typeof EcranSante !== 'undefined' && EcranSante.texteMoments ? EcranSante.texteMoments(t.moments) : '';
+      if (match(t.nom, t.dose, t.frequence, momentsTxt, t.note, debutFr)) {
         res.push({
           id: t.id,
           section: 'traitements',
           sectionLabel: 'Traitements',
           date: Dates.estValide(t.debut) ? t.debut : (Dates.estValide(t.fin) ? t.fin : ''),
           titre: t.nom || 'Traitement',
-          extrait: [t.dose, t.frequence, debutFr ? 'Début : ' + debutFr : '', this._extraitRecherche(t.note, q)].filter(Boolean).join(' · ')
+          extrait: [t.dose, t.frequence, momentsTxt, debutFr ? 'Début : ' + debutFr : '', this._extraitRecherche(t.note, q)].filter(Boolean).join(' · ')
         });
       }
     }
@@ -590,6 +591,7 @@ const EcranAnimal = {
       if (!t || typeof t !== 'object') continue;
       const date = Dates.estValide(t.debut) ? t.debut : (Dates.estValide(t.fin) ? t.fin : '');
       if (!date) continue;
+      const momentsTxt = typeof EcranSante !== 'undefined' && EcranSante.texteMoments ? EcranSante.texteMoments(t.moments) : '';
       episodes.push({
         id: t.id,
         type: 'traitement',
@@ -602,7 +604,7 @@ const EcranAnimal = {
         titre: t.nom || 'Traitement',
         lignes: [
           ['Statut', t.statut === 'termine' ? 'Terminé' : 'En cours'],
-          ['Dose', [t.dose, t.frequence].filter(Boolean).join(' — ')],
+          ['Dose', [t.dose, t.frequence, momentsTxt].filter(Boolean).join(' — ')],
           Dates.estValide(t.fin) && t.fin !== date ? ['Fin', Dates.fr(t.fin)] : null,
           ['Note', t.note]
         ]
@@ -1081,7 +1083,11 @@ const EcranAnimal = {
         section('Vermifuges et antiparasitaires', tableau(['Date', 'Type', 'Produit', 'Dose', 'Prochaine prise'],
           filtres.antiparasitaires.sort(parDate('date')).map((x) => [Dates.fr(x.date), nomsAp && Object.prototype.hasOwnProperty.call(nomsAp, x.type) ? nomsAp[x.type] : '', x.produit, x.dose, x.prochaine ? Dates.fr(x.prochaine) : '']))),
         section('Traitements', tableau(['Médicament', 'Dose', 'Fréquence', 'Début', 'Fin', 'Statut'],
-          filtres.traitements.sort(parDate('debut')).map((t) => [t.nom, t.dose, t.frequence, t.debut ? Dates.fr(t.debut) : '', t.fin ? Dates.fr(t.fin) : '', t.statut === 'termine' ? 'Terminé' : 'En cours']))),
+          filtres.traitements.sort(parDate('debut')).map((t) => {
+            const momentsTxt = typeof EcranSante !== 'undefined' && EcranSante.texteMoments ? EcranSante.texteMoments(t.moments) : '';
+            const freqTxt = [t.frequence, momentsTxt].filter(Boolean).join(' — ');
+            return [t.nom, t.dose, freqTxt, t.debut ? Dates.fr(t.debut) : '', t.fin ? Dates.fr(t.fin) : '', t.statut === 'termine' ? 'Terminé' : 'En cours'];
+          }))),
         section('Rendez-vous vétérinaires', tableau(['Date', 'Motif', 'Vétérinaire', 'Compte rendu'],
           filtres.rdv.sort(parDate('date')).map((r) => [Dates.frHeure(r.date, r.heure), r.motif, r.veterinaire, r.compteRendu]))),
         section('Notes de santé', tableau(['Date', 'Type', 'Note'],

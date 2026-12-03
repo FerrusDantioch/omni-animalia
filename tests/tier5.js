@@ -30,8 +30,8 @@ lancer('Omni-Animalia (Tier 5)', async () => {
   await section('T5-10 : Version, CACHE et exclusion de tests/tier5.js du Service Worker', async () => {
     const swTexte = fs.readFileSync(path.join(RACINE, 'sw.js'), 'utf8');
     const appTexte = fs.readFileSync(path.join(RACINE, 'app.js'), 'utf8');
-    verifier(/const CACHE = 'omni-animalia-v10';/.test(swTexte), 'sw.js : CACHE === omni-animalia-v10');
-    verifier(/const VERSION = '1\.3\.0';/.test(appTexte), 'app.js : VERSION === 1.3.0');
+    verifier(/const CACHE = 'omni-animalia-v11';/.test(swTexte), 'sw.js : CACHE === omni-animalia-v11');
+    verifier(/const VERSION = '1\.4\.0';/.test(appTexte), 'app.js : VERSION === 1.4.0');
     verifier(!swTexte.includes('tier5.js'), 'sw.js : FICHIERS n’inclut pas tests/tier5.js');
   });
 

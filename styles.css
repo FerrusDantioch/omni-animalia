@@ -897,3 +897,35 @@ html[data-taille="grand"], html[data-taille="tresgrand"] { --hauteur-nav: 76px; 
   font-weight: 600;
   margin-bottom: 4px;
 }
+
+
+/* ---------- 20. Moments de prise (Matin, Midi, Soir) ---------- */
+.cases-grille {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+}
+.cases-grille .case {
+  flex: 0 1 auto;
+  min-width: 96px;
+}
+.prises-moments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+.bouton-moment {
+  flex: 1 1 110px;
+  min-height: 52px;
+  padding: 8px 12px;
+  font-size: 0.95rem;
+}
+.bouton-moment.pris {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-texte);
+}
+@media (max-width: 360px) {
+  .prises-moments .bouton-moment { flex: 1 1 100%; }
+}

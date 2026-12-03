@@ -11,13 +11,14 @@
 /* ⚠️ À augmenter d'un cran (v1 → v2…) à CHAQUE modification d'un fichier
    de la liste FICHIERS ci-dessous (et VERSION dans app.js). Sinon, les
    téléphones qui ont déjà ouvert l'application gardent l'ancienne version. */
-const CACHE = 'omni-animalia-v10';
+const CACHE = 'omni-animalia-v11';
 
 /* Le début du nom de cache propre à Omni-Animalia. Toutes les applications
    de ferrusdantioch.github.io partagent le même espace de caches : on ne
    touche JAMAIS aux caches des autres applications, seulement aux
    anciennes versions d'Omni-Animalia. */
 const PREFIXE = 'omni-animalia-';
+const ANCIENS_PREFIXES = ['omni-animaux-'];
 
 /* La liste des fichiers indispensables au fonctionnement hors ligne.
    Si on ajoute un fichier au projet, il faut aussi l'ajouter ici. */
@@ -92,7 +93,7 @@ self.addEventListener('activate', (e) => {
   e.waitUntil(
     caches.keys()
       .then((cles) => Promise.all(
-        cles.filter((k) => k.startsWith(PREFIXE) && k !== CACHE).map((k) => caches.delete(k))
+        cles.filter((k) => (k.startsWith(PREFIXE) || ANCIENS_PREFIXES.some((p) => k.startsWith(p))) && k !== CACHE).map((k) => caches.delete(k))
       ))
       .then(() => self.clients.claim())
   );

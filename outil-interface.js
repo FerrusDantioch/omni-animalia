@@ -576,7 +576,11 @@ const Formulaire = {
       $$('[aria-invalid]', bloc).forEach((elmt) => elmt.removeAttribute('aria-invalid'));
     };
     form.addEventListener('input', (e) => { effacerInvalide(e); this.majVisibilite(form); });
-    form.addEventListener('change', (e) => { effacerInvalide(e); this.majVisibilite(form); });
+    form.addEventListener('change', (e) => {
+      effacerInvalide(e);
+      if (typeof def.surChangement === 'function') def.surChangement(form, e);
+      this.majVisibilite(form);
+    });
     form.addEventListener('submit', (e) => { e.preventDefault(); this.soumettre(form); });
     this._form = form;
     zone.append(form);
@@ -627,6 +631,20 @@ const Formulaire = {
         bloc.append(el('div', { class: 'case' }, saisie, el('label', { for: id, text: champ.label })));
         saisie = null;      // déjà placé
         break;
+
+      case 'cases': {
+        const selection = Array.isArray(v) ? v.map(String) : [];
+        const groupe = el('fieldset', { class: 'groupe-cases', 'aria-describedby': decrit },
+          el('legend', { text: champ.label + etoile }),
+          el('div', { class: 'cases-grille' }, champ.options.map((o, i) => {
+            const idC = id + '-' + i;
+            return el('div', { class: 'case' },
+              el('input', { type: 'checkbox', id: idC, name: champ.nom, value: o.valeur, checked: selection.includes(String(o.valeur)) }),
+              el('label', { for: idC, text: o.texte }));
+          })));
+        bloc.append(groupe);
+        break;
+      }
 
       case 'photo':
         bloc.append(this.fabriquerPhoto(champ, v));
@@ -813,6 +831,8 @@ const Formulaire = {
       const visible = bloc && !bloc.hidden;
       if (champ.type === 'case') {
         v[champ.nom] = visible ? $('input', bloc).checked : false;
+      } else if (champ.type === 'cases') {
+        v[champ.nom] = visible ? $$('input[type="checkbox"]:checked', bloc).map((c) => c.value) : [];
       } else if (champ.type === 'radios') {
         const coche = $('input:checked', bloc);
         v[champ.nom] = visible && coche ? coche.value : '';
@@ -928,6 +948,10 @@ const Formulaire = {
           const groupe = $('fieldset', bloc);
           if (groupe) groupe.setAttribute('aria-invalid', 'true');
           $$('input[type="radio"]', bloc).forEach((r) => r.setAttribute('aria-invalid', 'true'));
+        } else if ((champ && champ.type === 'cases') || $('fieldset.groupe-cases', bloc)) {
+          const groupe = $('fieldset', bloc);
+          if (groupe) groupe.setAttribute('aria-invalid', 'true');
+          $$('input[type="checkbox"]', bloc).forEach((c) => c.setAttribute('aria-invalid', 'true'));
         } else {
           const saisie = $('input:not([type=hidden]), select, textarea', bloc);
           if (saisie) saisie.setAttribute('aria-invalid', 'true');

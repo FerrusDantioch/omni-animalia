@@ -456,9 +456,9 @@ const EcranAgenda = {
       el('label', { for: 'rappels-filtre-animal', text: 'Filtrer par animal' }),
       selectFiltre));
 
-    // Médicaments du jour : les traitements en cours avec « prises par jour »
+    // Médicaments du jour : les traitements en cours avec « prises par jour » ou moments
     const aujourdhui = Dates.aujourdhui();
-    const medicaments = traitements.filter((t) => t && t.statut !== 'termine' && t.prisesParJour && actifs.has(t.animalId) &&
+    const medicaments = traitements.filter((t) => t && t.statut !== 'termine' && EcranSante.prisesPrevuesParJour(t) > 0 && actifs.has(t.animalId) &&
       (!this.filtreAnimalId || t.animalId === this.filtreAnimalId) &&
       (!t.debut || t.debut <= aujourdhui));
     if (medicaments.length) {
@@ -467,10 +467,12 @@ const EcranAgenda = {
       for (const t of medicaments) {
         const animal = actifs.get(t.animalId);
         const enRetard = t.fin && Dates.estValide(t.fin) && t.fin < aujourdhui;
+        const momentsTxt = EcranSante.texteMoments(t.moments);
+        const detail = [t.dose, t.frequence, momentsTxt].filter(Boolean).join(' — ');
         section.append(el('article', { class: 'carte carte-rappel' },
           el('p', { class: 'etiquette', text: (animal && animal.nom) || '' }),
           el('h3', { class: 'carte-titre', text: t.nom || '' }),
-          t.dose || t.frequence ? el('p', { class: 'carte-detail', text: [t.dose, t.frequence].filter(Boolean).join(' — ') }) : null,
+          detail ? el('p', { class: 'carte-detail', text: detail }) : null,
           enRetard ? el('p', { class: 'carte-detail etat retard', text: 'Fin prévue le ' + Dates.fr(t.fin) + ' (' + Dates.relatif(t.fin) + ') — toujours en cours' }) : null,
           EcranSante.blocPrises(t, () => this.rafraichirRappels())));
       }
