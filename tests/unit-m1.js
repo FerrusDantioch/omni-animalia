@@ -105,8 +105,11 @@ lancer('Unités M1 — Omni-Animalia', async () => {
   await section('M1.2 : sw.js (version, FICHIERS, cache hors-ligne et repli)', async () => {
     const swTexte = fs.readFileSync(path.join(RACINE, 'sw.js'), 'utf8');
     const appTexte = fs.readFileSync(path.join(RACINE, 'app.js'), 'utf8');
-    verifier(/const CACHE = 'omni-animalia-v11';/.test(swTexte), 'sw.js : CACHE incrémenté à omni-animalia-v11');
-    verifier(/const VERSION = '1\.4\.0';/.test(appTexte), 'app.js : VERSION incrémentée à 1.4.0');
+    const mCache = /const CACHE = '(omni-animalia-v(\d+))';/.exec(swTexte);
+    const cacheNom = mCache ? mCache[1] : '';
+    const mVer = /const VERSION = '(\d+)\.(\d+)\.(\d+)';/.exec(appTexte);
+    verifier(Boolean(mCache) && Number(mCache[2]) >= 12, 'sw.js : CACHE >= omni-animalia-v12');
+    verifier(Boolean(mVer) && (Number(mVer[1]) > 1 || Number(mVer[2]) >= 4), 'app.js : VERSION >= 1.4.0');
     verifier(swTexte.includes("'./init-theme.js'"), 'sw.js : init-theme.js présent dans FICHIERS');
     verifier(/remplissageEnCours/.test(swTexte) && /c\.put\(e\.request,\s*rep\.clone\(\)\)\.catch/.test(swTexte),
       'sw.js : déduplication du remplissage et garde c.put().catch()');
@@ -130,11 +133,11 @@ lancer('Unités M1 — Omni-Animalia', async () => {
     await isoPage.reload();
     await pause(isoPage, 600);
 
-    const aInitTheme = await isoPage.evaluate(async () => {
-      const c = await caches.open('omni-animalia-v11');
+    const aInitTheme = await isoPage.evaluate(async (nomCache) => {
+      const c = await caches.open(nomCache);
       return !!(await c.match('./init-theme.js'));
-    });
-    verifier(aInitTheme, 'init-theme.js est bien mis en cache dans omni-animalia-v11');
+    }, cacheNom);
+    verifier(aInitTheme, 'init-theme.js est bien mis en cache dans ' + cacheNom);
 
     await isoCtx.setOffline(true);
     const bcdp = await browser.newBrowserCDPSession();

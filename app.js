@@ -19,7 +19,7 @@ const ADRESSE_CONTACT = 'omni-systeme.choking513@passmail.net';
 
 /* Numéro de version affiché dans « À propos ».
    ⚠️ À changer en même temps que CACHE dans sw.js. */
-const VERSION = '1.4.0';
+const VERSION = '1.5.0';
 
 
 /* ---------- 1. Le thème ---------- */
@@ -549,6 +549,13 @@ const App = {
       if (await Verrou.actif()) await Verrou.demander();
       await this.proteger();
       this.pret = true;
+      try {
+        const aujourdhui = Dates.aujourdhui();
+        if ((await BD.reglage('dernierSnapshot', '')) !== aujourdhui) {
+          await Sauvegarde.creerSnapshot('quotidien');
+          await BD.definirReglage('dernierSnapshot', aujourdhui);
+        }
+      } catch (e) {}
       this.montrer();
       dernierJour = Dates.aujourdhui();
       // État de départ : l'écran demandé par l'adresse (ou l'accueil)

@@ -1,0 +1,68 @@
+name: Tests
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  syntaxe-et-manifeste:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Syntaxe des fichiers JS racine
+        run: |
+          for f in *.js; do
+            node --check "$f"
+          done
+
+      - name: Manifeste valide
+        run: |
+          node -e "const fs=require('fs'), m=require('./manifest.json'), sw=fs.readFileSync('sw.js','utf8'), app=fs.readFileSync('app.js','utf8'); if(m.short_name!=='Omni-Animalia'||!m.name.startsWith('Omni-Animalia')) process.exit(1); if(m.id!=='/omni-animalia/') process.exit(1); if(!/VERSION = '\d+\.\d+\.\d+'/.test(app)||!/const CACHE = 'omni-animalia-v\d+'/.test(sw)) process.exit(1); for(const i of m.icons){if(!fs.existsSync(i.src)) process.exit(1);} console.log('manifest OK, id', m.id)"
+
+  playwright:
+    name: Navigateur & E2E (Playwright)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Installation de Playwright + Chromium
+        run: |
+          mkdir -p /tmp/pw-runner
+          cd /tmp/pw-runner
+          npm init -y
+          npm install --no-save playwright
+          npx playwright install chromium --with-deps
+
+      - name: Suite principale & unités navigateur (Playwright)
+        env:
+          NODE_PATH: /tmp/pw-runner/node_modules
+        run: |
+          node tests/tester.js
+          node tests/unit-m1.js
+          node tests/unit-m2.js
+          node tests/unit-m3.js
+          node tests/unit-m4.js
+          node tests/unit-v130-m2.js
+          node tests/unit-v130-m3.js
+          node tests/unit-v130-m4.js
+          node tests/unit-v140.js
+          node tests/tier5.js
+
+      - name: Suites E2E (v1.4.0+ & audit)
+        env:
+          NODE_PATH: /tmp/pw-runner/node_modules
+        run: |
+          node tests/e2e/runner.js --tier=1 --filter=v140
+          node tests/e2e/runner.js --tier=4 --filter=audit

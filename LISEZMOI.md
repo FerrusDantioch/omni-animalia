@@ -19,6 +19,18 @@ l'agenda du téléphone.
 Application de l'Omni-système, développée par **Ferrus Dantioch** avec l'aide de
 l'intelligence artificielle. Portfolio : https://ferrusdantioch.github.io/omni-systeme/
 
+### Nouveautés de la version 1.5.0
+
+- **Instantanés locaux automatiques** : création silencieuse d'un instantané par jour et avant toute restauration, suppression définitive ou suppression d'exemple (les 5 plus récents sont conservés dans IndexedDB et restaurables depuis *Réglages → Sauvegarde et restauration → Instantanés locaux*).
+- **Observance des traitements sur 7 jours** : affichage du taux d'observance sur les 7 derniers jours directement dans l'encart des prises quotidiennes (*Santé → Traitements*).
+- **Robustesse & outillage** : avertissement lorsque le filtre de dates des notes a une date de début postérieure à la date de fin, relecture fraîche de la fiche animale avant l'enregistrement des formulaires d'alimentation/archivage/garde, message générique amélioré lors de l'échec de copie, ajout d'un `README.md`, des fichiers `.gitignore`/`.gitattributes` et de l'intégration continue GitHub Actions (`.github/workflows/tests.yml`).
+
+### Correctifs de la version 1.4.1
+
+- **Traitements & moments de prise** : gestion propre des prises lorsqu'un créneau (Matin, Midi ou Soir) est retiré après une prise du jour, cohérence des prises prévues entre la fiche animal et *Rappels*, prise en compte dans *Rappels* des traitements importés sans champ `statut`, et mise à jour immédiate de la pastille *Rappels* après modification ou suppression sur la fiche animal.
+- **Précision & agenda** : affichage homogène des poids en kg (jusqu'à 4 décimales sur l'historique, la chronologie et le carnet imprimable), tri des frais vétérinaires avec « Date inconnue » en dernier, et conservation de l'ancre mensuelle/annuelle (`recJour`) lors de l'édition d'une tâche récurrente.
+- **Fiche de garde & hygiène** : respect de la date de référence pour l'âge dans le résumé texte, masquage de la ligne « Propriétaire » si seul le téléphone est renseigné, et nettoyage complet de l'état en mémoire après suppression définitive.
+
 ### Nouveautés de la version 1.4.0
 
 - **Prises par moment (Matin, Midi, Soir)** : cases facultatives **Matin**, **Midi** et **Soir** dans le formulaire de traitement (combinables avec la fréquence et le nombre de prises par jour) et boutons individuels par créneau dans le suivi quotidien (*Traitements* et *Rappels*), avec conservation complète des données existantes.

@@ -264,8 +264,12 @@ const EcranAnimal = {
         ? this._afficherContenuPourTour(tourAnimal, tourContenu)
         : Promise.resolve(false);
       await Promise.all([promContenu, promPastilles]);
-      if (this._rechercheRequete && tourAnimal === this._tour && tourContenu === this._tourContenu) {
+      if (tourAnimal !== this._tour || ($('#verrou') && !$('#verrou').hidden)) return;
+      if (this._rechercheRequete && tourContenu === this._tourContenu) {
         await this.executerRecherche(this._rechercheRequete);
+      }
+      if (typeof Nav !== 'undefined' && typeof Nav.majPastille === 'function') {
+        Nav.majPastille();
       }
     } catch (e) {
       UI.annoncer(UI.messageErreur(e), 'erreur');
@@ -611,9 +615,10 @@ const EcranAnimal = {
       });
     }
 
+    const decPoids = u === 'kg' ? 4 : 1;
     for (const p of (Array.isArray(d.pesees) ? d.pesees : [])) {
       if (!p || typeof p !== 'object' || !Dates.estValide(p.date) || typeof p.grammes !== 'number' || !Number.isFinite(p.grammes) || p.grammes < 0) continue;
-      const poidsTxt = UI.nombre(Graphique.convertir(p.grammes, u)) + ' ' + u;
+      const poidsTxt = UI.nombre(Graphique.convertir(p.grammes, u), decPoids) + ' ' + u;
       episodes.push({
         id: p.id,
         type: 'pesee',
@@ -882,9 +887,10 @@ const EcranAnimal = {
         return e;
       },
       enregistrer: async (v) => {
-        const fiche = { ...animal, archive: true, dateArchive: v.dateArchive, motifArchive: v.motif === 'autre' ? (v.precision || 'autre raison') : v.motif };
+        const courant = (await BD.lire('animaux', animal.id)) || animal;
+        const fiche = { ...courant, archive: true, dateArchive: v.dateArchive, motifArchive: v.motif === 'autre' ? (v.precision || 'autre raison') : v.motif };
         await BD.enregistrer('animaux', fiche);
-        return (animal.nom || 'Cet animal') + ' a été archivé.';
+        return (courant.nom || 'Cet animal') + ' a été archivé.';
       }
     });
   },
@@ -936,7 +942,8 @@ const EcranAnimal = {
         { nom: 'alimEviter', label: 'Allergies ou aliments à éviter', type: 'zone' }
       ],
       enregistrer: async (v) => {
-        await BD.enregistrer('animaux', { ...animal, ...v });
+        const courant = (await BD.lire('animaux', animal.id)) || animal;
+        await BD.enregistrer('animaux', { ...courant, ...v });
         return 'Alimentation enregistrée.';
       }
     });
@@ -1077,7 +1084,7 @@ const EcranAnimal = {
           this.ligne('Allergies, aliments à éviter', a.alimEviter),
           this.ligne('Notes', a.notes))),
         section('Poids', tableau(['Date', 'Poids', 'Note'],
-          filtres.pesees.sort(parDate('date')).map((p) => [Dates.fr(p.date), typeof p.grammes === 'number' && Number.isFinite(p.grammes) ? UI.nombre(Graphique.convertir(p.grammes, unite)) + ' ' + unite : '', p.note]))),
+          filtres.pesees.sort(parDate('date')).map((p) => [Dates.fr(p.date), typeof p.grammes === 'number' && Number.isFinite(p.grammes) ? UI.nombre(Graphique.convertir(p.grammes, unite), unite === 'kg' ? 4 : 1) + ' ' + unite : '', p.note]))),
         section('Vaccins', tableau(['Date', 'Vaccin', 'Prochain rappel', 'Vétérinaire', 'Lot'],
           filtres.vaccins.sort(parDate('date')).map((v) => [Dates.fr(v.date), v.nom, v.rappel ? Dates.fr(v.rappel) : '', v.veterinaire, v.lot]))),
         section('Vermifuges et antiparasitaires', tableau(['Date', 'Type', 'Produit', 'Dose', 'Prochaine prise'],

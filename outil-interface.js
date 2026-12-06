@@ -374,7 +374,7 @@ const UI = {
       let ok = false;
       try { ok = document.execCommand('copy'); } catch (e2) { ok = false; }
       zone.remove();
-      this.annoncer(ok ? 'Copié : ' + texte : 'La copie n’a pas fonctionné. Tu peux recopier le numéro à la main.', ok ? 'info' : 'erreur');
+      this.annoncer(ok ? 'Copié : ' + texte : 'La copie n’a pas fonctionné. Tu peux recopier le texte à la main.', ok ? 'info' : 'erreur');
       return ok;
     }
   },

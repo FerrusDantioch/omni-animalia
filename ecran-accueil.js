@@ -168,7 +168,11 @@ const EcranAccueil = {
     });
     if (!ok2) return;
     try {
+      await Sauvegarde.creerSnapshot('avant-suppression').catch(() => {});
       await BD.supprimerAnimal(animal.id);
+      if (typeof EcranAnimal !== 'undefined' && EcranAnimal.animal && EcranAnimal.animal.id === animal.id) {
+        EcranAnimal.animal = null;
+      }
       UI.annoncer(nom + ' a été supprimé définitivement.');
       await this.afficherArchives();
       $('[data-vue="archives"] h1').focus();

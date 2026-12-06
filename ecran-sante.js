@@ -46,7 +46,7 @@ const EcranSante = {
 
   /* Les propositions de vaccins pour une espèce (saisie libre) */
   suggestionsVaccins(espece) {
-    const e = (espece || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+    const e = (espece || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
     if (/chien|chiot/.test(e)) return VACCINS_COURANTS.chien;
     if (/chat|chaton/.test(e)) return VACCINS_COURANTS.chat;
     if (/lapin/.test(e)) return VACCINS_COURANTS.lapin;
@@ -139,7 +139,7 @@ const EcranSante = {
     const derniere = pesees[0];
     zone.append(el('p', { class: 'chiffre-cle' },
       el('span', { class: 'discret', text: 'Dernier poids : ' }),
-      el('strong', { class: 'mono', text: UI.nombre(conv(derniere.grammes)) + ' ' + unite }),
+      el('strong', { class: 'mono', text: UI.nombre(conv(derniere.grammes), decimales) + ' ' + unite }),
       el('span', { class: 'discret', text: ' le ' + Dates.fr(derniere.date) })));
 
     const dessin = Graphique.courbePoids(pesees, unite, fourchette);
@@ -163,7 +163,7 @@ const EcranSante = {
         variation = EcranAnimal.ligne('Variation', texte + ' depuis le ' + Dates.fr(precedente.date));
       }
       zone.append(EcranAnimal.carteFiche({
-        titre: UI.nombre(conv(p.grammes)) + ' ' + unite + ' — ' + Dates.fr(p.date),
+        titre: UI.nombre(conv(p.grammes), decimales) + ' ' + unite + ' — ' + Dates.fr(p.date),
         lignes: [variation, EcranAnimal.ligne('Note', p.note)],
         modifier: a.archive ? null : () => this.formulairePesee(a, p),
         supprimer: a.archive ? null : () => EcranAnimal.supprimerFiche('pesees', p, 'Pesée du ' + Dates.fr(p.date))
@@ -420,10 +420,10 @@ const EcranSante = {
 
   prisesPrevuesParJour(t) {
     if (!t || typeof t !== 'object') return 0;
-    if (typeof t.prisesParJour === 'number' && Number.isFinite(t.prisesParJour) && t.prisesParJour > 0) {
-      return t.prisesParJour;
-    }
-    return normaliserMoments(t.moments).length;
+    const nbPrises = (typeof t.prisesParJour === 'number' && Number.isFinite(t.prisesParJour) && t.prisesParJour > 0)
+      ? t.prisesParJour : 0;
+    const nbMoments = normaliserMoments(t.moments).length;
+    return Math.max(nbPrises, nbMoments);
   },
 
   prisesDuJour(t, jour) {
@@ -487,10 +487,14 @@ const EcranSante = {
     const texte = auj.length
       ? auj.length + ' prise' + (auj.length > 1 ? 's' : '') + ' sur ' + prevues + ' (' + detailAuj + ')'
       : 'aucune prise notée sur ' + prevues + ' prévue' + (prevues > 1 ? 's' : '');
+    const obs = typeof Rappels !== 'undefined' && Rappels.observanceTraitement
+      ? Rappels.observanceTraitement(t, 7, jour)
+      : null;
     const bloc = el('div', { class: 'encart prises' + (complet ? ' complet' : '') },
       el('p', { class: 'ligne' }, el('span', { class: 'ligne-libelle', text: 'Aujourd’hui : ' }), el('strong', { text: texte })),
       complet ? el('p', { class: 'ligne', text: '✓ Toutes les prises du jour sont notées.' }) : null,
-      hier.length ? el('p', { class: 'ligne discret', text: 'Hier : ' + hier.length + ' prise' + (hier.length > 1 ? 's' : '') + ' (' + detailHier + ')' }) : null);
+      hier.length ? el('p', { class: 'ligne discret', text: 'Hier : ' + hier.length + ' prise' + (hier.length > 1 ? 's' : '') + ' (' + detailHier + ')' }) : null,
+      obs ? el('p', { class: 'ligne discret', text: 'Observance (7 jours) : ' + obs.pourcent + ' % (' + obs.faites + '/' + obs.attendues + ')' }) : null);
     if (apres) {
       if (moments.length) {
         const rangeeMoments = el('div', { class: 'prises-moments', role: 'group', 'aria-label': 'Moments de prise du jour' });
@@ -508,8 +512,8 @@ const EcranSante = {
           }));
         }
         bloc.append(rangeeMoments);
-        const nbMomentsPris = Object.keys(mj).length;
-        const aPrisesSansCreneau = auj.length > nbMomentsPris;
+        const nbMomentsActifsPris = moments.filter((m) => Boolean(mj[m])).length;
+        const aPrisesSansCreneau = auj.length > nbMomentsActifsPris;
         const peutNoterLibre = prevues > moments.length;
         if (peutNoterLibre || aPrisesSansCreneau) {
           bloc.append(el('div', { class: 'rangee-boutons' },
@@ -651,6 +655,7 @@ const EcranSante = {
         const jour = Dates.aujourdhui();
         const auj = this.prisesDuJour(frais, jour);
         const mj = this.prisesMomentsDuJour(frais, jour);
+        const momentsActifs = normaliserMoments(frais.moments);
         let cibleHeure = '';
         if (momentValide) {
           if (!mj[momentValide]) return;
@@ -658,7 +663,7 @@ const EcranSante = {
         } else {
           if (!auj.length) return;
           const sansCreneau = auj.slice();
-          for (const m of MOMENTS_PRISE) {
+          for (const m of momentsActifs) {
             if (mj[m]) {
               const idx = sansCreneau.indexOf(mj[m]);
               if (idx >= 0) sansCreneau.splice(idx, 1);
@@ -700,8 +705,9 @@ const EcranSante = {
           else delete prises[jour];
         } else {
           if (!auj2.length) return;
+          const momentsActifs2 = normaliserMoments(frais.moments);
           const sansCreneau2 = auj2.slice();
-          for (const m of MOMENTS_PRISE) {
+          for (const m of momentsActifs2) {
             if (mj2[m]) {
               const idx = sansCreneau2.indexOf(mj2[m]);
               if (idx >= 0) sansCreneau2.splice(idx, 1);
@@ -712,6 +718,15 @@ const EcranSante = {
             const heureCible2 = sansCreneau2[sansCreneau2.length - 1];
             const idx = restantes.lastIndexOf(heureCible2);
             if (idx >= 0) restantes.splice(idx, 1);
+            const jourMoments = { ...mj2 };
+            for (const m of MOMENTS_PRISE.slice().reverse()) {
+              if (!momentsActifs2.includes(m) && jourMoments[m] === heureCible2) {
+                delete jourMoments[m];
+                break;
+              }
+            }
+            if (Object.keys(jourMoments).length) prisesMoments[jour] = jourMoments;
+            else delete prisesMoments[jour];
           } else {
             const heureCible2 = restantes.pop();
             const jourMoments = { ...mj2 };
@@ -853,7 +868,13 @@ const EcranSante = {
       Object.entries(this.NOMS_NOTES).map(([v, t]) => el('option', { value: v, text: t, selected: f.categorie === v })));
     const appliquer = async () => {
       try {
-        this.filtreNotes = { du: Dates.estValide(du.value) ? du.value : '', au: Dates.estValide(au.value) ? au.value : '', categorie: cat.value };
+        const duVal = Dates.estValide(du.value) ? du.value : '';
+        const auVal = Dates.estValide(au.value) ? au.value : '';
+        if (duVal && auVal && duVal > auVal) {
+          UI.annoncer('La date de début est après la date de fin.', 'erreur');
+          return;
+        }
+        this.filtreNotes = { du: duVal, au: auVal, categorie: cat.value };
         await EcranAnimal.rafraichir();
       } catch (e) {
         UI.annoncer(UI.messageErreur(e), 'erreur');

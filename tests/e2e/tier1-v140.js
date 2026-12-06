@@ -49,7 +49,8 @@ const tests = [
       assert(!/omni.?animaux/i.test(JSON.stringify(manifest)), 'No omni-animaux in manifest.json');
 
       const swText = fs.readFileSync(path.join(REPO_ROOT, 'sw.js'), 'utf8');
-      assertIncludes(swText, "const CACHE = 'omni-animalia-v11'");
+      const mCache = /const CACHE = 'omni-animalia-v(\d+)'/.exec(swText);
+      assert(mCache && Number(mCache[1]) >= 11, 'sw.js CACHE >= omni-animalia-v11');
       assertIncludes(swText, "const PREFIXE = 'omni-animalia-'");
       assertIncludes(swText, "'omni-animaux-'");
 

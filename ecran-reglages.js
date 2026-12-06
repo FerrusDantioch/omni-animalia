@@ -43,6 +43,8 @@ const EcranReglages = {
     if (tour !== this._tour || ($('#verrou') && !$('#verrou').hidden)) return;
     const exemple = await Sauvegarde.exemplePresent();
     if (tour !== this._tour || ($('#verrou') && !$('#verrou').hidden)) return;
+    const snapshots = await Sauvegarde.listerSnapshots().catch(() => []);
+    if (tour !== this._tour || ($('#verrou') && !$('#verrou').hidden)) return;
 
     const frag = document.createDocumentFragment();
 
@@ -97,6 +99,28 @@ const EcranReglages = {
       if (f) this.restaurer(f);
     });
     const caseChiffrer = el('input', { type: 'checkbox', id: 'sauvegarde-chiffree' });
+    const libellesMotifs = {
+      quotidien: 'quotidien',
+      manuel: 'manuel',
+      'avant-import': 'avant restauration',
+      'avant-suppression': 'avant suppression',
+      'avant-suppression-exemple': 'avant suppression exemple',
+      'avant-restauration-snapshot': 'avant retour instantané'
+    };
+    const blocSnapshots = el('details', { class: 'filtre', id: 'reglages-snapshots' },
+      el('summary', { text: 'Instantanés locaux (' + snapshots.length + ')' }),
+      el('p', { class: 'aide', text: 'Les 5 instantanés les plus récents (créés chaque jour ou avant import/suppression) sont conservés sur cet appareil.' }),
+      bouton('Créer un instantané maintenant', () => this.creerSnapshotManuel(), { classe: 'secondaire', id: 'bouton-creer-snapshot' }),
+      snapshots.length
+        ? el('div', { class: 'liste-snapshots' }, snapshots.map((s) => {
+            const d = typeof s.date === 'string' && s.date.length >= 10 ? Dates.fr(s.date.slice(0, 10)) + (s.date.length >= 16 ? ' · ' + s.date.slice(11, 16) : '') : 'Date inconnue';
+            const m = libellesMotifs[s.motif] || s.motif || 'auto';
+            return el('div', { class: 'rangee-boutons' },
+              el('span', { text: d + ' (' + m + ')' }),
+              bouton('Restaurer', () => this.restaurerSnapshot(s), { classe: 'secondaire' }));
+          }))
+        : el('p', { class: 'discret', text: 'Aucun instantané enregistré pour l’instant.' }));
+
     frag.append(this.bloc('Sauvegarde et restauration',
       el('div', { class: 'encart attention' },
         el('p', { text: 'Tes données restent uniquement sur cet appareil. Si le téléphone est perdu, réinitialisé, ou si les données du navigateur sont effacées, elles disparaissent.' }),
@@ -108,7 +132,8 @@ const EcranReglages = {
         bouton('Sauvegarder toutes mes données', () => this.sauvegarder(), { classe: 'principal large', icone: 'sauver', id: 'bouton-sauvegarder' }),
         bouton('Restaurer une sauvegarde', () => choixFichier.click(), { classe: 'secondaire large', icone: 'restaurer', id: 'bouton-restaurer' })),
       choixFichier,
-      el('p', { class: 'aide', text: 'Le fichier de sauvegarde contient tout, photos et documents compris. Téléchargé, il finit par .json et se retrouve en général dans « Téléchargements » ; partagé, il finit par .txt (c’est normal : « Restaurer » accepte les deux). Si tu coches l’option ci-dessus, le fichier est chiffré avec ton mot de passe ; sinon, il reste lisible tel quel : garde-le en lieu sûr.' })));
+      el('p', { class: 'aide', text: 'Le fichier de sauvegarde contient tout, photos et documents compris. Téléchargé, il finit par .json et se retrouve en général dans « Téléchargements » ; partagé, il finit par .txt (c’est normal : « Restaurer » accepte les deux). Si tu coches l’option ci-dessus, le fichier est chiffré avec ton mot de passe ; sinon, il reste lisible tel quel : garde-le en lieu sûr.' }),
+      blocSnapshots));
 
     // 4. Mot de passe
     const blocMdp = this.bloc('Mot de passe',
@@ -282,6 +307,7 @@ const EcranReglages = {
       if (!ok) return;
     }
     try {
+      await Sauvegarde.creerSnapshot('avant-import').catch(() => {});
       const res = await Sauvegarde.importer(lu, mode);
       if (typeof EcranSante !== 'undefined') EcranSante.reinitialiserFiltre();
       if (mode === 'remplacer' && typeof EcranAnimal !== 'undefined') EcranAnimal.animal = null;
@@ -290,6 +316,40 @@ const EcranReglages = {
       let message = 'Restauration terminée (' + res.ajoutees + ' fiche(s)).';
       if (res.ecartees) message += ' ' + res.ecartees + ' fiche(s) sans animal ont été ignorées.';
       UI.annoncer(message);
+      await this.afficher();
+      Nav.majPastille();
+    } catch (e) {
+      await UI.informer({ titre: 'La restauration a échoué', message: [UI.messageErreur(e), 'Rien n’a été modifié.'] });
+    }
+  },
+
+  async creerSnapshotManuel() {
+    try {
+      await Sauvegarde.creerSnapshot('manuel');
+      UI.annoncer('Instantané local créé.');
+      await this.afficher();
+    } catch (e) {
+      UI.annoncer(UI.messageErreur(e), 'erreur');
+    }
+  },
+
+  async restaurerSnapshot(snap) {
+    if (!snap || !snap.id) return;
+    const ok = await UI.confirmer({
+      titre: 'Restaurer cet instantané ?',
+      message: 'Les données actuelles seront remplacées par celles de cet instantané. Un instantané de sécurité des données actuelles est créé juste avant.',
+      oui: 'Restaurer',
+      danger: true
+    });
+    if (!ok) return;
+    try {
+      await Sauvegarde.creerSnapshot('avant-restauration-snapshot').catch(() => {});
+      const valide = await Sauvegarde.restaurerSnapshot(snap.id);
+      if (typeof EcranSante !== 'undefined') EcranSante.reinitialiserFiltre();
+      if (typeof EcranAnimal !== 'undefined') EcranAnimal.animal = null;
+      if (valide.reglages && valide.reglages.theme) Theme.appliquer(valide.reglages.theme);
+      if (valide.reglages && valide.reglages.taille) Taille.appliquer(valide.reglages.taille);
+      UI.annoncer('Instantané restauré.');
       await this.afficher();
       Nav.majPastille();
     } catch (e) {
@@ -360,6 +420,7 @@ const EcranReglages = {
     });
     if (!ok) return;
     try {
+      await Sauvegarde.creerSnapshot('avant-suppression-exemple').catch(() => {});
       await Sauvegarde.supprimerExemple();
       if (typeof EcranSante !== 'undefined') EcranSante.reinitialiserFiltre();
       if (typeof EcranAnimal !== 'undefined' && EcranAnimal.animal && EcranAnimal.animal.exemple) EcranAnimal.animal = null;
@@ -390,8 +451,11 @@ const EcranReglages = {
     if (!ok2) return;
     try {
       await BD.toutEffacer();
+      Verrou.reinitialiserEchecs();
       if (typeof EcranSante !== 'undefined') EcranSante.reinitialiserFiltre();
       if (typeof EcranAnimal !== 'undefined') EcranAnimal.animal = null;
+      if (typeof EcranAgenda !== 'undefined') EcranAgenda.filtreAnimalId = '';
+      if (typeof EcranAccueil !== 'undefined') EcranAccueil.rappelSauvegardeMasque = false;
       await BD.definirReglage('avertissementVu', true);
       await BD.definirReglage('debutSuivi', Dates.aujourdhui());
       Theme.appliquer('omni');

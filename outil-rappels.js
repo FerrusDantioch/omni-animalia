@@ -63,7 +63,7 @@ const Rappels = {
       if (a.prochaine) ajouter(a, a.prochaine, 'antiparasitaire', (nomsAP[a.type] || 'Antiparasitaire') + (a.produit ? ' : ' + a.produit : ''), 'antiparasitaires', { magasin: 'antiparasitaires' });
     }
     for (const t of Array.isArray(d.traitements) ? d.traitements : []) {
-      if (t && t.statut === 'en-cours' && t.fin) ajouter(t, t.fin, 'traitement', 'Fin prévue du traitement : ' + (t.nom || ''), 'traitements', { magasin: 'traitements' });
+      if (t && t.statut !== 'termine' && t.fin) ajouter(t, t.fin, 'traitement', 'Fin prévue du traitement : ' + (t.nom || ''), 'traitements', { magasin: 'traitements' });
     }
     for (const r of Array.isArray(d.rdv) ? d.rdv : []) {
       if (r && r.date >= aujourdhui) ajouter(r, r.date, 'rdv', 'Rendez-vous vétérinaire' + (r.motif ? ' : ' + r.motif : ''), 'rdv', { magasin: 'rdv', heure: r.heure });
@@ -118,9 +118,10 @@ const Rappels = {
     const actifs = new Set(animaux.filter((a) => a && !a.archive && typeof a.id === 'string' && a.id).map((a) => a.id));
     for (const t of Array.isArray(d.traitements) ? d.traitements : []) {
       if (!t || t.statut === 'termine' || !actifs.has(t.animalId)) continue;
-      const nbPrevues = (typeof t.prisesParJour === 'number' && Number.isFinite(t.prisesParJour) && t.prisesParJour > 0)
-        ? t.prisesParJour
-        : (typeof normaliserMoments === 'function' ? normaliserMoments(t.moments).length : 0);
+      const nbPrisesParJour = (typeof t.prisesParJour === 'number' && Number.isFinite(t.prisesParJour) && t.prisesParJour > 0)
+        ? t.prisesParJour : 0;
+      const nbMoments = typeof normaliserMoments === 'function' ? normaliserMoments(t.moments).length : 0;
+      const nbPrevues = Math.max(nbPrisesParJour, nbMoments);
       if (nbPrevues <= 0) continue;
       if (t.debut && (!Dates.estValide(t.debut) || t.debut > aujourdhui)) continue;
       if (t.fin && (!Dates.estValide(t.fin) || t.fin < aujourdhui)) continue;
@@ -148,5 +149,34 @@ const Rappels = {
     const prises = this.prisesANoter(donnees, reference);
     if (prises[animalId] && prises[animalId].total > 0) p.traitements = true;
     return p;
+  },
+
+  /* Taux d'observance d'un traitement sur une fenêtre de N jours (défaut : 7).
+     Retourne { faites, attendues, pourcent } ou null s'il n'y a aucune prise prévue. */
+  observanceTraitement(t, jours = 7, reference) {
+    if (!t || typeof t !== 'object') return null;
+    const nbPrisesParJour = (typeof t.prisesParJour === 'number' && Number.isFinite(t.prisesParJour) && t.prisesParJour > 0)
+      ? t.prisesParJour : 0;
+    const nbMoments = typeof normaliserMoments === 'function' ? normaliserMoments(t.moments).length : 0;
+    const nbPrevues = Math.max(nbPrisesParJour, nbMoments);
+    if (nbPrevues <= 0) return null;
+    const fenetre = typeof jours === 'number' && Number.isFinite(jours) && jours > 0 ? Math.floor(jours) : 7;
+    const aujourdhui = Dates.estValide(reference) ? reference : Dates.aujourdhui();
+    const prisesObj = t.prises && typeof t.prises === 'object' && !Array.isArray(t.prises) ? t.prises : null;
+    const debutValide = t.debut && Dates.estValide(t.debut) ? t.debut : '';
+    const finValide = t.fin && Dates.estValide(t.fin) ? t.fin : '';
+    let attendues = 0;
+    let faites = 0;
+    for (let k = 0; k < fenetre; k++) {
+      const jour = Dates.ajouterJours(aujourdhui, -k);
+      if (debutValide && jour < debutValide) continue;
+      if (finValide && jour > finValide) continue;
+      attendues += nbPrevues;
+      const duJour = prisesObj && Object.prototype.hasOwnProperty.call(prisesObj, jour) && Array.isArray(prisesObj[jour])
+        ? prisesObj[jour] : [];
+      faites += Math.min(nbPrevues, duJour.length);
+    }
+    if (attendues === 0) return null;
+    return { faites, attendues, pourcent: Math.round((faites / attendues) * 100) };
   }
 };

@@ -54,12 +54,14 @@ lancer('Omni-Animalia (v1.4.0 — PWA & Matin/Midi/Soir)', async () => {
       !/omni.?animaux/i.test(html),
       'index.html déclare title, application-name et apple-mobile-web-app-title = Omni-Animalia'
     );
+    const mCache = /const CACHE = 'omni-animalia-v(\d+)';/.exec(swTexte);
+    const mVer = /const VERSION = '(\d+)\.(\d+)\.(\d+)';/.exec(appTexte);
     verifier(
-      /const CACHE = 'omni-animalia-v11';/.test(swTexte) &&
+      Boolean(mCache) && Number(mCache[1]) >= 12 &&
       /const PREFIXE = 'omni-animalia-';/.test(swTexte) &&
       swTexte.includes("'omni-animaux-'") &&
-      /const VERSION = '1\.4\.0';/.test(appTexte),
-      'sw.js (v11, PREFIXE + purge omni-animaux-) et app.js (1.4.0) synchronisés'
+      Boolean(mVer) && (Number(mVer[1]) > 1 || Number(mVer[2]) >= 4),
+      'sw.js (>= v12, PREFIXE + purge omni-animaux-) et app.js (>= 1.4.0) synchronisés'
     );
 
     const { ctx, p } = await ouvrir();
@@ -300,6 +302,233 @@ lancer('Omni-Animalia (v1.4.0 — PWA & Matin/Midi/Soir)', async () => {
       'Aucun débordement horizontal sur mobile dans les 3 thèmes',
       roundTrip.debords
     );
+  });
+
+  await section('V141-4 : Non-régression des correctifs v1.4.1', async () => {
+    const res = await p.evaluate(async () => {
+      await BD.toutEffacer();
+      await BD.definirReglage('avertissementVu', true);
+      const auj = Dates.aujourdhui();
+      await BD.enregistrer('animaux', { id: 'an_fix', nom: 'Pixie', espece: 'Chat', unitePoids: 'kg', archive: false });
+      await BD.enregistrer('pesees', { id: 'ps_fix', animalId: 'an_fix', date: auj, grammes: 4003 });
+
+      // 1. Retrait d'un moment déjà pris aujourd'hui (midi retiré des moments actifs)
+      await BD.enregistrer('traitements', {
+        id: 'tr_retire', animalId: 'an_fix', nom: 'Gouttes',
+        debut: auj, statut: 'en-cours',
+        moments: ['matin', 'soir'], prisesParJour: 2,
+        prises: { [auj]: ['12:15'] },
+        prisesMoments: { [auj]: { midi: '12:15' } }
+      });
+      await Nav.aller({ vue: 'animal', id: 'an_fix', section: 'traitements' });
+      await new Promise((r) => setTimeout(r, 150));
+      const aBoutonAnnul = Array.from(document.querySelectorAll('#animal-contenu button'))
+        .some((b) => b.textContent.includes('Annuler la dernière prise'));
+
+      // Simulation de l'annulation directe via EcranSante.annulerPrise (court-circuit UI.confirmer)
+      const origConf = UI.confirmer;
+      UI.confirmer = async () => true;
+      await EcranSante.annulerPrise(await BD.lire('traitements', 'tr_retire'), null);
+      UI.confirmer = origConf;
+      const apresAnnul = await BD.lire('traitements', 'tr_retire');
+
+      // 2. Coherence prisesPrevuesParJour / prisesANoter et Rappels.calculer sans statut explicite
+      const tIncoh = { id: 'tr_incoh', animalId: 'an_fix', nom: 'Sirop', debut: auj, fin: auj, prisesParJour: 1, moments: ['matin', 'midi', 'soir'] };
+      const prevuSante = EcranSante.prisesPrevuesParJour(tIncoh);
+      const prevuRappels = Rappels.prisesANoter({ animaux: [{ id: 'an_fix', nom: 'Pixie' }], traitements: [tIncoh] }, auj);
+      const rappelsSansStatut = Rappels.calculer({ animaux: [{ id: 'an_fix', nom: 'Pixie' }], traitements: [tIncoh] }, auj);
+
+      // 3. Pastille #nav-pastille mise a jour apres EcranSante.terminer()
+      await BD.enregistrer('traitements', { id: 'tr_fin', animalId: 'an_fix', nom: 'Finir', debut: auj, fin: auj, statut: 'en-cours', prisesParJour: 1 });
+      await Nav.majPastille();
+      await new Promise((r) => setTimeout(r, 100));
+      const pastilleAvant = document.querySelector('#nav-pastille').textContent;
+      await EcranSante.terminer(await BD.lire('traitements', 'tr_fin'));
+      await new Promise((r) => setTimeout(r, 100));
+      const pastilleApres = document.querySelector('#nav-pastille').textContent;
+
+      // 4. Precision poids 4,003 kg, blocFrais 'Date inconnue' en dernier, EcranGarde age + Proprietaire vide
+      await Nav.aller({ vue: 'animal', id: 'an_fix', section: 'poids' });
+      await new Promise((r) => setTimeout(r, 150));
+      const poidsTxt = document.querySelector('#animal-contenu').textContent;
+
+      const blocFrais = EcranAgenda.blocFrais([
+        { id: 'r1', date: '', cout: 20 },
+        { id: 'r2', date: '2025-05-01', cout: 50 }
+      ]);
+      const fraisTexte = blocFrais ? blocFrais.textContent : '';
+
+      const gardeTxt = EcranGarde.texteResume({
+        animal: { id: 'an_g', nom: 'Rex', naissance: '2020-01-01' },
+        reference: '2026-06-01'
+      });
+      await BD.definirReglage('contactGarde', { nom: '', telephone: '0601020304' });
+      const gardeDom = await EcranGarde.construire({ id: 'an_fix', nom: 'Pixie' }, false);
+      const gardeDomTxt = gardeDom.textContent;
+
+      return {
+        aBoutonAnnul,
+        prisesApres: apresAnnul.prises || null,
+        momentsApres: apresAnnul.prisesMoments || null,
+        prevuSante,
+        prevuRappels: prevuRappels.an_fix ? prevuRappels.an_fix.total : 0,
+        rappelsSansStatutLen: rappelsSansStatut.length,
+        pastilleAvant,
+        pastilleApres,
+        poidsTxt,
+        fraisTexte,
+        gardeTxt,
+        gardeDomTxt
+      };
+    });
+
+    verifier(res.aBoutonAnnul && !res.prisesApres && !res.momentsApres,
+      'Créneau retiré après prise du jour : bouton Annuler affiché et prisesMoments nettoyé', res);
+    verifier(res.prevuSante === 3 && res.prevuRappels === 3 && res.rappelsSansStatutLen === 1,
+      'prisesPrevuesParJour, prisesANoter et Rappels.calculer gèrent moments > prisesParJour et statut omis', res);
+    verifier(Number(res.pastilleApres) < Number(res.pastilleAvant),
+      'EcranSante.terminer() met à jour #nav-pastille immédiatement', { avant: res.pastilleAvant, apres: res.pastilleApres });
+    verifier(res.poidsTxt.includes('4,003 kg'), 'Poids 4003 g en kg affiché à 4,003 kg', res.poidsTxt);
+    verifier(res.fraisTexte.indexOf('2025') !== -1 && res.fraisTexte.indexOf('2025') < res.fraisTexte.indexOf('Date inconnue'),
+      'blocFrais place Date inconnue après les années', res.fraisTexte);
+    verifier(res.gardeTxt.includes('6 ans et 5 mois') && !res.gardeDomTxt.includes('Propriétaire :'),
+      'EcranGarde respecte reference pour l’âge et omet Propriétaire vide', res);
+
+    // 5. Conservation de recJour=31 lors d'une edition de tache tombee le 28/02 sans changer date/unite
+    await p.evaluate(async () => {
+      await BD.enregistrer('taches', {
+        id: 'tc_31', animalId: 'an_fix', titre: 'Tâche du 31',
+        echeance: '2026-02-28', recN: 1, recUnite: 'mois', recJour: 31, fait: false
+      });
+      await Nav.aller({ vue: 'animal', id: 'an_fix', section: 'taches' });
+    });
+    await pause(p, 250);
+    await p.locator('#animal-contenu .carte-fiche', { hasText: 'Tâche du 31' }).getByRole('button', { name: 'Modifier', exact: true }).click();
+    await p.locator('.vue[data-vue="formulaire"]:not([hidden])').waitFor({ state: 'visible' });
+    await p.fill('#champ-titre', 'Tâche du 31 modifiée');
+    await p.click('#formulaire-zone button[type="submit"]');
+    await p.locator('.vue[data-vue="animal"]:not([hidden])').waitFor({ state: 'visible' });
+    await pause(p, 250);
+    const tacheApres = await p.evaluate(() => BD.lire('taches', 'tc_31'));
+    verifier(tacheApres && tacheApres.recJour === 31, 'Édition tâche récurrente conserve recJour=31', tacheApres);
+  });
+
+  await section('V150-1 : Instantanés locaux, observance 7j, filtre notes, relecture fraîche et hygiène repo', async () => {
+    for (const f of ['README.md', '.gitignore', '.gitattributes', '.github/workflows/tests.yml']) {
+      verifier(fs.existsSync(path.join(RACINE, f)), 'Fichier de dépôt présent : ' + f);
+    }
+    const manifest = JSON.parse(fs.readFileSync(path.join(RACINE, 'manifest.json'), 'utf8'));
+    verifier(!/\b(vos|votre)\b/i.test(manifest.description || ''), 'manifest.json respecte le tutoiement', manifest.description);
+
+    const { ctx: c15, p: p15 } = await ouvrir();
+    const res15 = await p15.evaluate(async () => {
+      // 1. Créer 6 instantanés et vérifier le plafonnement à 5 + restauration
+      await BD.enregistrer('animaux', { id: 'an_snap', nom: 'Vega', espece: 'Chien', unitePoids: 'kg' });
+      const snapInitId = await Sauvegarde.creerSnapshot('manuel');
+      await BD.enregistrer('animaux', { id: 'an_snap2', nom: 'Temporaire', espece: 'Chat', unitePoids: 'kg' });
+      for (let i = 0; i < 5; i++) {
+        await Sauvegarde.creerSnapshot('test-' + i);
+      }
+      const listeSnaps = await Sauvegarde.listerSnapshots();
+
+      // Re-tester restauration sur un snapshot connu (en veillant à ce qu'il reste dans les 5)
+      await BD.enregistrer('animaux', { id: 'an_keep', nom: 'Nyx', espece: 'Chat', unitePoids: 'kg' });
+      const snapAvant = await Sauvegarde.creerSnapshot('manuel');
+      await BD.enregistrer('animaux', { id: 'an_extra', nom: 'Intrus', espece: 'Chat', unitePoids: 'kg' });
+      await Sauvegarde.restaurerSnapshot(snapAvant);
+      const apresRestaure = await BD.tout('animaux');
+
+      // 2. Régler l'écran Réglages : 8 .bloc et #reglages-snapshots présent
+      await Nav.aller({ vue: 'reglages' });
+      await new Promise((r) => setTimeout(r, 120));
+      const nbBlocs = document.querySelectorAll('#reglages-contenu .bloc').length;
+      const aDetailsSnap = Boolean(document.querySelector('#reglages-contenu #reglages-snapshots'));
+
+      // 3. Calcul d'observance sur 7 jours
+      const ref = '2026-06-10';
+      const prises = {};
+      for (let k = 0; k < 5; k++) {
+        prises[Dates.ajouterJours(ref, -k)] = ['08:00'];
+      }
+      const obs = Rappels.observanceTraitement({
+        id: 't_obs', animalId: 'an_keep', nom: 'Obs',
+        debut: '2026-06-01', fin: '2026-06-20', prisesParJour: 2, prises
+      }, 7, ref);
+      const auj = Dates.aujourdhui();
+      const bloc = EcranSante.blocPrises({
+        id: 't_ui_obs', animalId: 'an_keep', nom: 'TestObs',
+        debut: Dates.ajouterJours(auj, -2), fin: Dates.ajouterJours(auj, 5),
+        prisesParJour: 1, prises: { [auj]: ['09:00'] }
+      }, () => {});
+      const blocTxt = bloc ? bloc.textContent : '';
+
+      // 4. Préparer la fiche an_fresh et ouvrir formulaireAlimentation avec une copie stale
+      await BD.enregistrer('animaux', { id: 'an_fresh', nom: 'Milo', espece: 'Chien', race: 'Berger', unitePoids: 'kg' });
+      const stale = await BD.lire('animaux', 'an_fresh');
+      // Simule une modification concurrente en base avant la validation du formulaire
+      await BD.enregistrer('animaux', { ...stale, puce: '250269999' });
+      await Nav.aller({ vue: 'animal', id: 'an_fresh', section: 'alimentation' });
+      await new Promise((r) => setTimeout(r, 100));
+      EcranAnimal.formulaireAlimentation(stale);
+
+      return {
+        snapInitOk: typeof snapInitId === 'string',
+        nbSnaps: listeSnaps.length,
+        intrusDisparu: !apresRestaure.some((x) => x.id === 'an_extra') && apresRestaure.some((x) => x.id === 'an_keep'),
+        nbBlocs,
+        aDetailsSnap,
+        obs,
+        blocTxt
+      };
+    });
+
+    verifier(res15.snapInitOk && res15.nbSnaps === 5, 'Instantanés plafonnés à 5 maximum (' + res15.nbSnaps + ')', res15);
+    verifier(res15.intrusDisparu, 'restaurerSnapshot restaure fidèlement l’état capturé', res15);
+    verifier(res15.nbBlocs === 8 && res15.aDetailsSnap, '#reglages-contenu conserve 8 .bloc et contient #reglages-snapshots', res15);
+    verifier(res15.obs && res15.obs.faites === 5 && res15.obs.attendues === 14 && res15.obs.pourcent === 36,
+      'observanceTraitement calcule 5/14 = 36 % sur 7 jours', res15.obs);
+    verifier(res15.blocTxt.includes('Observance (7 jours) :'), 'blocPrises affiche la ligne Observance (7 jours)', res15.blocTxt);
+
+    // Soumission réelle de formulaireAlimentation + formulaireConsignes (relecture fraîche)
+    await p15.locator('.vue[data-vue="formulaire"]:not([hidden])').waitFor({ state: 'visible' });
+    await p15.fill('#formulaire-zone input[name="alimMarque"]', 'Croquettes Bio');
+    await p15.click('#formulaire-zone button[type="submit"]');
+    await p15.locator('.vue[data-vue="animal"]:not([hidden])').waitFor({ state: 'visible' });
+    const apresAlim = await p15.evaluate(async () => {
+      const a = await BD.lire('animaux', 'an_fresh');
+      const staleGarde = await BD.lire('animaux', 'an_fresh');
+      await BD.enregistrer('animaux', { ...staleGarde, tatouage: 'TAT123' });
+      await Nav.aller({ vue: 'garde', id: 'an_fresh' });
+      await new Promise((r) => setTimeout(r, 100));
+      EcranGarde.formulaireConsignes(staleGarde);
+      return a;
+    });
+    verifier(apresAlim && apresAlim.puce === '250269999' && apresAlim.alimMarque === 'Croquettes Bio',
+      'formulaireAlimentation relit la fiche fraîche et préserve puce=250269999', apresAlim);
+
+    await p15.locator('.vue[data-vue="formulaire"]:not([hidden])').waitFor({ state: 'visible' });
+    await p15.fill('#formulaire-zone textarea[name="consignesGarde"]', 'Promenade matin et soir.');
+    await p15.click('#formulaire-zone button[type="submit"]');
+    await p15.locator('.vue[data-vue="garde"]:not([hidden])').waitFor({ state: 'visible' });
+    const apresGarde = await p15.evaluate(() => BD.lire('animaux', 'an_fresh'));
+    verifier(apresGarde && apresGarde.tatouage === 'TAT123' && apresGarde.consignesGarde === 'Promenade matin et soir.',
+      'formulaireConsignes relit la fiche fraîche et préserve tatouage=TAT123', apresGarde);
+
+    // 5. Filtre des notes avec du > au affiche une erreur
+    await p15.evaluate(async () => {
+      await BD.enregistrer('notes', { id: 'n_inv', animalId: 'an_fresh', date: '2026-06-05', categorie: 'autre', texte: 'Note visible' });
+      await Nav.aller({ vue: 'animal', id: 'an_fresh', section: 'notes' });
+    });
+    await pause(p15, 200);
+    await p15.locator('#animal-contenu details.filtre summary', { hasText: 'Filtrer les notes' }).click();
+    await p15.fill('#filtre-du', '2026-06-10');
+    await p15.fill('#filtre-au', '2026-06-01');
+    await p15.locator('#animal-contenu details.filtre button', { hasText: 'Appliquer le filtre' }).click();
+    await pause(p15, 200);
+    const msgFiltre = await p15.evaluate(() => document.body.innerText);
+    verifier(msgFiltre.includes('date de début est après la date de fin'), 'Filtre notes du > au annonce une erreur explicite', msgFiltre);
+
+    await c15.close();
   });
 
   await ctx.close();

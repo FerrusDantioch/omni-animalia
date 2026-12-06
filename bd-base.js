@@ -282,7 +282,7 @@ function nettoyerVetoUrgence(valeur) {
 /* ---------- L'accès à la base ---------- */
 const BD = {
   NOM: 'omni-animalia',
-  VERSION: 1,
+  VERSION: 2,
   base: null,
   _ouverturePromesse: null,
 
@@ -319,6 +319,7 @@ const BD = {
           }
         }
         if (!base.objectStoreNames.contains('reglages')) base.createObjectStore('reglages', { keyPath: 'cle' });
+        if (!base.objectStoreNames.contains('snapshots')) base.createObjectStore('snapshots', { keyPath: 'id' });
       };
       demande.onsuccess = () => {
         const db = demande.result;
@@ -445,7 +446,7 @@ const BD = {
     if (magasin !== 'reglages' && (fiche.id === undefined || fiche.id === null || fiche.id === '')) {
       entree = { ...fiche, id: this.nouvelId() };
     }
-    const propre = magasin === 'reglages' ? entree : nettoyerFiche(magasin, entree);
+    const propre = (magasin === 'reglages' || magasin === 'snapshots') ? entree : nettoyerFiche(magasin, entree);
     const tx = await this._transaction(magasin, 'readwrite');
     tx.objectStore(magasin).put(propre);
     await this.finTransaction(tx);
@@ -504,7 +505,7 @@ const BD = {
 
   /* Efface TOUTES les données (fiches et réglages) */
   async toutEffacer() {
-    const tous = [...MAGASINS_DONNEES, 'reglages'];
+    const tous = [...MAGASINS_DONNEES, 'reglages', 'snapshots'];
     const tx = await this._transaction(tous, 'readwrite');
     for (const nom of tous) tx.objectStore(nom).clear();
     await this.finTransaction(tx);

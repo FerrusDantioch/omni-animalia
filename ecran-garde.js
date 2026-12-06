@@ -48,7 +48,7 @@ const EcranGarde = {
     };
 
     const nomAnimal = str(animal.nom) || 'Animal';
-    const age = Dates.age(animal.naissance, animal.naissanceApprox);
+    const age = Dates.age(animal.naissance, animal.naissanceApprox, aujourdhui);
     const sexe = Object.prototype.hasOwnProperty.call(NOMS_SEXE, animal.sexe) && animal.sexe !== 'inconnu' ? NOMS_SEXE[animal.sexe] : '';
     const sousTitre = [EcranAccueil.sousTitre(animal), age ? age : '', sexe].filter(Boolean).join(' · ');
     ajouterSection(null, ['Fiche de garde — ' + nomAnimal, sousTitre]);
@@ -224,7 +224,7 @@ const EcranGarde = {
 
       this.partie('À contacter',
         contactObj && (cNom || cTel) ? [
-          el('p', { class: 'ligne' }, el('strong', { text: 'Propriétaire : ' }), cNom),
+          cNom ? el('p', { class: 'ligne' }, el('strong', { text: 'Propriétaire : ' }), cNom) : null,
           tel(cTel)] : null,
         vetoObj && (vNom || vClin || vTel || vAdr || vNotes) ? [
           (vNom || vClin) ? el('p', { class: 'ligne' }, el('strong', { text: 'Vétérinaire : ' }), [vNom, vClin].filter(Boolean).join(' — ')) : null,
@@ -359,7 +359,8 @@ const EcranGarde = {
           aide: 'Sorties, habitudes, cachettes, ce qui le rassure, ce qui lui fait peur, où sont ses affaires…' }
       ],
       enregistrer: async (v) => {
-        await BD.enregistrer('animaux', { ...a, consignesGarde: v.consignesGarde });
+        const courant = (await BD.lire('animaux', a.id)) || a;
+        await BD.enregistrer('animaux', { ...courant, consignesGarde: v.consignesGarde });
         return 'Consignes enregistrées.';
       }
     });

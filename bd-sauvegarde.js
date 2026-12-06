@@ -498,5 +498,36 @@ const Sauvegarde = {
     };
 
     await BD.finTransaction(tx);
+  },
+
+  SNAPSHOT_MAX: 5,
+
+  async creerSnapshot(motif) {
+    const contenu = await this.preparer();
+    const id = 'snap-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6);
+    await BD.enregistrer('snapshots', {
+      id,
+      date: new Date().toISOString(),
+      motif: String(motif || 'auto'),
+      contenu
+    });
+    const tous = await this.listerSnapshots();
+    for (const ancien of tous.slice(this.SNAPSHOT_MAX)) {
+      await BD.supprimer('snapshots', ancien.id);
+    }
+    return id;
+  },
+
+  async listerSnapshots() {
+    const liste = await BD.tout('snapshots');
+    return liste.sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+  },
+
+  async restaurerSnapshot(id) {
+    const snap = await BD.lire('snapshots', id);
+    if (!snap || !snap.contenu) throw BD.erreur('Instantané introuvable.');
+    const valide = this.valider(snap.contenu);
+    await this.importer(valide, 'remplacer');
+    return valide;
   }
 };

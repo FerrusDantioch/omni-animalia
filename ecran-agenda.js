@@ -46,18 +46,23 @@ const EcranAgenda = {
   /* Les frais vétérinaires notés (coût des rendez-vous), par année */
   blocFrais(rdvs) {
     const liste = Array.isArray(rdvs) ? rdvs : [];
-    const avecCout = liste.filter((r) => r && typeof r.cout === 'number' && Number.isFinite(r.cout));
+    const avecCout = liste.filter((r) => r && typeof r.cout === 'number' && Number.isFinite(r.cout) && r.cout >= 0);
     if (!avecCout.length) return null;
-    const parAn = {};
+    const arrondir = (n) => Math.round(n * 100) / 100;
+    const parAn = Object.create(null);
     for (const r of avecCout) {
-      const an = typeof r.date === 'string' && /^\d{4}/.test(r.date) ? r.date.slice(0, 4) : 'Date inconnue';
+      const an = Dates.estValide(r.date) ? r.date.slice(0, 4) : 'Date inconnue';
       parAn[an] = (parAn[an] || 0) + r.cout;
     }
-    const total = avecCout.reduce((s, r) => s + r.cout, 0);
-    const annees = Object.keys(parAn).sort().reverse();
+    const total = arrondir(avecCout.reduce((s, r) => s + r.cout, 0));
+    const annees = Object.keys(parAn).sort((a, b) => {
+      if (a === 'Date inconnue') return 1;
+      if (b === 'Date inconnue') return -1;
+      return a > b ? -1 : a < b ? 1 : 0;
+    });
     return el('div', { class: 'encart frais' },
       el('p', { class: 'etiquette', text: 'Frais vétérinaires notés' }),
-      annees.map((an) => el('p', { class: 'ligne' }, el('span', { class: 'ligne-libelle', text: an + ' : ' }), el('span', { class: 'mono', text: UI.euros(parAn[an]) }))),
+      annees.map((an) => el('p', { class: 'ligne' }, el('span', { class: 'ligne-libelle', text: an + ' : ' }), el('span', { class: 'mono', text: UI.euros(arrondir(parAn[an])) }))),
       annees.length > 1 ? el('p', { class: 'ligne' }, el('strong', { text: 'Total : ' }), el('strong', { class: 'mono', text: UI.euros(total) })) : null,
       el('p', { class: 'aide', text: 'Calculé à partir du coût noté dans chaque rendez-vous (' + avecCout.length + ' sur ' + liste.length + ').' }));
   },
@@ -313,8 +318,13 @@ const EcranAgenda = {
           fiche.recN = v.recN;
           fiche.recUnite = v.recUnite;
           // Jour du mois d'origine : une tâche du 31 reviendra au 31 quand c'est possible
-          const dEch = Dates.lire(v.echeance);
-          if (dEch) fiche.recJour = dEch.getDate();
+          if (t && Number.isInteger(t.recJour) && t.recJour >= 1 && t.recJour <= 31 &&
+              v.echeance === t.echeance && v.recUnite === t.recUnite) {
+            fiche.recJour = t.recJour;
+          } else {
+            const dEch = Dates.lire(v.echeance);
+            if (dEch) fiche.recJour = dEch.getDate();
+          }
         } else {
           delete fiche.recN; delete fiche.recUnite; delete fiche.recJour;
         }
